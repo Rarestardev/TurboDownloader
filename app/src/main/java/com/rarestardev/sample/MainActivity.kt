@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -142,7 +141,8 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        LaunchedEffect(downloader.hasNotificationPermission()) {
+        // Re-read on every onResume so a permission granted in the dialog or in Settings is seen.
+        LaunchedEffect(resumeTick) {
             hasPermission = downloader.hasNotificationPermission()
         }
 
@@ -197,42 +197,45 @@ class MainActivity : ComponentActivity() {
                             contentDescription = "null",
                             modifier = Modifier.clickable {
                                 scope.launch {
-                                    if (urlAddressState.isNotEmpty()) {
-                                        if (hasPermission) {
-                                            downloader.startDownload(urlAddressState)
-                                            urlAddressState = ""
-                                        } else {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                ActivityCompat.requestPermissions(
-                                                    this@MainActivity,
-                                                    arrayOf(
-                                                        Manifest.permission.POST_NOTIFICATIONS
-                                                    ),
-                                                    100
-                                                )
-                                            } else {
-                                                val intent = Intent().apply {
-                                                    action =
-                                                        Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                                                    putExtra(
-                                                        Settings.EXTRA_APP_PACKAGE,
-                                                        packageName
-                                                    )
-                                                }
-                                                startActivity(intent)
-                                            }
-                                        }
-                                        Toast.makeText(
-                                            this@MainActivity, "Download started...",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else {
+                                    val url = urlAddressState.trim()
+                                    if (url.isEmpty()) {
                                         Toast.makeText(
                                             this@MainActivity,
                                             "Paste address to field...",
                                             Toast.LENGTH_SHORT
                                         ).show()
+                                        return@launch
                                     }
+                                    // Notifications are optional: the download runs without them.
+                                    // Read the permission now instead of a cached Compose state, ask
+                                    // for it if missing, and never let it block the start.
+                                    hasPermission = downloader.hasNotificationPermission()
+                                    if (!hasPermission &&
+                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                                    ) {
+                                        ActivityCompat.requestPermissions(
+                                            this@MainActivity,
+                                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                            100
+                                        )
+                                    }
+                                    urlAddressState = ""
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        getString(R.string.download_starting),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    // startDownload checks the connection first and returns null
+                                    // when it gives up, so only report a start when it enqueued.
+                                    val id = downloader.startDownload(url)
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        getString(
+                                            if (id != null) R.string.download_started
+                                            else R.string.download_not_started
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         )

@@ -54,6 +54,25 @@ interface DownloadDao {
         lastModified: String?
     )
 
+    /**
+     * Saves the size, chunk count and validators found by a late HEAD request (since 1.6.0).
+     * Used when the HEAD request at enqueue time failed and the transfer looked the file up
+     * again before creating its chunks.
+     */
+    @Query(
+        """
+        UPDATE downloads SET totalBytes = :totalBytes, chunkCount = :chunkCount,
+        etag = :etag, lastModified = :lastModified WHERE id = :id
+        """
+    )
+    suspend fun updateRemoteInfo(
+        id: String,
+        totalBytes: Long,
+        chunkCount: Int,
+        etag: String?,
+        lastModified: String?
+    )
+
     @Query("SELECT * FROM downloads")
     fun getAllDownloads(): Flow<List<DownloadEntity>>
 
