@@ -10,6 +10,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.rarestardev.turbodownloader.engine.ChunkDownloader
 import com.rarestardev.turbodownloader.engine.NonRetryableDownloadException
+import com.rarestardev.turbodownloader.engine.RemoteFileInfo
+import com.rarestardev.turbodownloader.engine.RemoteInfoPolicy
 import com.rarestardev.turbodownloader.model.DownloadProgress
 import com.rarestardev.turbodownloader.model.DownloadRequest
 import com.rarestardev.turbodownloader.model.ScheduleSignal
@@ -192,14 +194,19 @@ class DownloadManager(
 
         scope.launch(Dispatchers.IO) {
             // HEAD: size + ETag/Last-Modified. The validators are stored for If-Range on resume.
-            val remote = downloader.fetchRemoteInfo(request.uri)
+            // A failed HEAD no longer crashes the app: the size is looked up again when the
+            // transfer starts, inside the retry loop (see RemoteInfoPolicy).
+            val remote = fetchRemoteInfoOrUnknown(request.uri)
             val totalSize = remote.size
 
-            val actualThreadCount = if (request.autoThreading && totalSize > 0) {
-                computeAutoThreadCount(totalSize)
-            } else {
-                request.threadCount
-            }
+            val actualThreadCount = RemoteInfoPolicy.chunkCountFor(
+                if (request.autoThreading && totalSize > 0) {
+                    computeAutoThreadCount(totalSize)
+                } else {
+                    request.threadCount
+                },
+                totalSize
+            )
 
             val entity = DownloadEntity(
                 id = id.value,
@@ -770,10 +777,12 @@ class DownloadManager(
         val id = DownloadId(entity.id)
         val policy = retryPolicy
         var attempt = 1
+        // Can become known during an attempt when the HEAD request at enqueue time failed.
+        var totalBytes = entity.totalBytes
 
         while (true) {
             if (shouldStop(id)) {
-                haltTransfer(id, entity.totalBytes, downloadedBytes(id))
+                haltTransfer(id, totalBytes, downloadedBytes(id))
                 return
             }
 
@@ -782,7 +791,15 @@ class DownloadManager(
 
             try {
                 dao.updateStatus(id.value, DownloadStatus.RUNNING.name)
-                update(id, DownloadState.Running(id, DownloadProgress(entity.totalBytes, downloadedBeforeAttempt)))
+
+                // Re-read the row each attempt so validators learned by a previous attempt are
+                // sent in If-Range. A missing row means the download was cancelled meanwhile.
+                // When the size is still unknown and no chunk exists yet, send the HEAD request
+                // now; a failure is a normal retryable error of this attempt.
+                val attemptEntity = resolveRemoteInfo(dao.getDownload(id.value) ?: return)
+                totalBytes = attemptEntity.totalBytes
+
+                update(id, DownloadState.Running(id, DownloadProgress(totalBytes, downloadedBeforeAttempt)))
 
                 var downloaded = downloadedBeforeAttempt
                 // Smoothed (EMA over ~1s windows) speed; a non-null sample = publish (~1/s).
@@ -792,9 +809,6 @@ class DownloadManager(
                 }
                 val progressLock = Any()
 
-                // Re-read the row each attempt so validators learned by a previous attempt are
-                // sent in If-Range. A missing row means the download was cancelled meanwhile.
-                val attemptEntity = dao.getDownload(id.value) ?: return
                 val resultUri = downloader.download(
                     attemptEntity,
                     onProgress = { chunkBytes ->
@@ -805,9 +819,9 @@ class DownloadManager(
                                 null
                             } else {
                                 val remainBytes =
-                                    if (entity.totalBytes > 0) entity.totalBytes - downloaded else -1L
+                                    if (totalBytes > 0) totalBytes - downloaded else -1L
                                 DownloadProgress(
-                                    totalBytes = entity.totalBytes,
+                                    totalBytes = totalBytes,
                                     downloadBytes = downloaded,
                                     speedBytesPerSec = speed,
                                     // 0 when unknown (no total size or no speed yet), as before.
@@ -822,7 +836,7 @@ class DownloadManager(
                 )
 
                 if (shouldStop(id)) {
-                    haltTransfer(id, entity.totalBytes, downloaded)
+                    haltTransfer(id, totalBytes, downloaded)
                     return
                 }
 
@@ -840,7 +854,7 @@ class DownloadManager(
                 throw e
             } catch (e: Exception) {
                 if (isPaused(id)) {
-                    haltTransfer(id, entity.totalBytes, downloadedBytes(id))
+                    haltTransfer(id, totalBytes, downloadedBytes(id))
                     return
                 }
 
@@ -857,7 +871,7 @@ class DownloadManager(
                         TurboConstants.TURBO_DOWNLOADER_LOG,
                         "Retrying in ${waitMillis}ms, resuming from $saved bytes (Range)"
                     )
-                    update(id, DownloadState.Running(id, DownloadProgress(entity.totalBytes, saved)))
+                    update(id, DownloadState.Running(id, DownloadProgress(totalBytes, saved)))
                     waitBeforeRetry(id, waitMillis)
                     attempt++
                 } else {
@@ -874,6 +888,50 @@ class DownloadManager(
                 }
             }
         }
+    }
+
+    /**
+     * HEAD request that never throws (except cancellation): on any error it logs and returns
+     * [RemoteInfoPolicy.UNKNOWN], so [enqueue] / [addToQueue] still save the download and the
+     * size is looked up again by [resolveRemoteInfo] when the transfer starts.
+     */
+    private suspend fun fetchRemoteInfoOrUnknown(url: String): RemoteFileInfo = try {
+        downloader.fetchRemoteInfo(url)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(
+            TurboConstants.TURBO_DOWNLOADER_LOG,
+            "HEAD request failed, the size is looked up again when the transfer starts: ${e.message}"
+        )
+        RemoteInfoPolicy.UNKNOWN
+    }
+
+    /**
+     * Sends the HEAD request for [entity] when [RemoteInfoPolicy.needsLookup] says so and saves
+     * the size, chunk count and validators it returns. Network errors are thrown to the retry
+     * loop of [executeDownload]; a malformed URL is a [NonRetryableDownloadException]. A
+     * server that still sends no `Content-Length` keeps the old behavior (size -1).
+     */
+    private suspend fun resolveRemoteInfo(entity: DownloadEntity): DownloadEntity {
+        val hasChunks = dao.getChunks(entity.id).isNotEmpty()
+        if (!RemoteInfoPolicy.needsLookup(entity.totalBytes, hasChunks)) return entity
+
+        val remote = try {
+            downloader.fetchRemoteInfo(entity.url)
+        } catch (e: IllegalArgumentException) {
+            throw NonRetryableDownloadException("Invalid download URL: ${e.message}")
+        }
+        if (remote.size <= 0) return entity
+
+        val chunkCount = RemoteInfoPolicy.chunkCountFor(entity.chunkCount, remote.size)
+        dao.updateRemoteInfo(entity.id, remote.size, chunkCount, remote.etag, remote.lastModified)
+        return entity.copy(
+            totalBytes = remote.size,
+            chunkCount = chunkCount,
+            etag = remote.etag,
+            lastModified = remote.lastModified
+        )
     }
 
     /**
@@ -962,17 +1020,21 @@ class DownloadManager(
         val id = DownloadId(UUID.randomUUID().toString())
 
         // HEAD: size + ETag/Last-Modified. The validators are stored for If-Range on resume.
+        // A failed HEAD does not throw to the caller: the size is looked up again when the
+        // download is started (see RemoteInfoPolicy).
         val remote = withContext(Dispatchers.IO) {
-            downloader.fetchRemoteInfo(request.uri)
+            fetchRemoteInfoOrUnknown(request.uri)
         }
         val totalSize = remote.size
 
-        val actualThreadCount =
+        val actualThreadCount = RemoteInfoPolicy.chunkCountFor(
             if (request.autoThreading && totalSize > 0) {
                 computeAutoThreadCount(totalSize)
             } else {
                 request.threadCount
-            }
+            },
+            totalSize
+        )
 
         val entity = DownloadEntity(
             id = id.value,

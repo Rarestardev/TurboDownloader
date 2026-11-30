@@ -337,6 +337,8 @@ Keep the same placeholders: `%1$d` is the percent, and the `%s` values are alrea
 - A chunk is completed only when its full length is on disk. A short body is resumed instead of being accepted.
 - Cancel waits for the transfer to stop and frees its concurrency slot.
 - Coroutine cancellation is no longer counted as a download failure.
+- A failed HEAD request (no route, DNS, TLS, cleartext blocked by the network security policy, a server that rejects HEAD) no longer crashes the host app from `startDownload`, and no longer throws from `addToQueues`. The download is saved with an unknown size, and the size, `ETag` and `Last-Modified` are looked up again when the transfer starts, inside the normal retry loop. If that keeps failing the download ends as `FAILED` with a Resume button. A malformed URL fails at once without retries.
+- The chunk count is never larger than the file size, so a tiny file no longer gets empty chunks.
 
 **Added**
 
