@@ -4,7 +4,6 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.util.Log
-import androidx.room.Room
 import com.rarestardev.turbodownloader.core.DownloadManager
 import com.rarestardev.turbodownloader.state.DownloadId
 import com.rarestardev.turbodownloader.state.DownloadState
@@ -41,13 +40,7 @@ internal class DownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val db = Room.databaseBuilder(
-            applicationContext,
-            DownloadDatabase::class.java,
-            "chunk_downloads.db"
-        )
-            .addMigrations(*DownloadDatabase.ALL_MIGRATIONS) // v2->v3->v4, see DownloadDatabase
-            .build()
+        val db = DownloadDatabase.open(applicationContext)
 
         manager =
             DownloadManagerHolder.manager
