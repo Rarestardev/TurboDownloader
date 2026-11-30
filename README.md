@@ -6,7 +6,7 @@ TurboDownloader supports resumable downloads, foreground service, download notif
 
 ---
 
-[![](https://jitpack.io/v/RareStarDev/TurboDownloader.svg)](https://jitpack.io/#RareStarDev/TurboDownloader)
+[![](https://jitpack.io/v/Rarestardev/TurboDownloader.svg)](https://jitpack.io/#Rarestardev/TurboDownloader)
 
 ## ✨ Features
 
