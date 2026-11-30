@@ -10,7 +10,8 @@ plugins {
 android {
     namespace = "com.rarestardev.turbodownloader"
     compileSdk {
-        version = release(36) {
+        // 37.1 (same as :app): androidx.core 1.19.1 and okhttp-android 5.5.1 require compileSdk >= 37
+        version = release(37) {
             minorApiLevel = 1
         }
     }
@@ -42,7 +43,7 @@ publishing {
             }
             groupId = "com.github.RareStarDev"
             artifactId = "TurboDownloader"
-            version = "1.1.4"
+            version = "1.6.0" // keep in sync with the git tag used by JitPack
         }
     }
 }
