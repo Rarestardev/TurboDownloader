@@ -50,7 +50,7 @@ Add dependency:
 
 ```kotlin
 dependencies {
-	 implementation("com.github.RareStarDev:TurboDownloader:1.6.0")
+	 implementation("com.github.Rarestardev.TurboDownloader:TurboDownloader:1.6.1")
 }
 ```
 
