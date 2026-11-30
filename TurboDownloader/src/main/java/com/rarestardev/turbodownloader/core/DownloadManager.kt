@@ -22,6 +22,7 @@ import com.rarestardev.turbodownloader.storage.DownloadDao
 import com.rarestardev.turbodownloader.storage.DownloadEntity
 import com.rarestardev.turbodownloader.storage.DownloadScheduleStorage
 import com.rarestardev.turbodownloader.utils.DownloadTempFiles
+import com.rarestardev.turbodownloader.utils.SpeedCalculator
 import com.rarestardev.turbodownloader.utils.TurboConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -784,8 +785,12 @@ class DownloadManager(
                 update(id, DownloadState.Running(id, DownloadProgress(entity.totalBytes, downloadedBeforeAttempt)))
 
                 var downloaded = downloadedBeforeAttempt
-                var lastByte = downloaded
-                var lastTime = System.currentTimeMillis()
+                // Smoothed (EMA over ~1s windows) speed; a non-null sample = publish (~1/s).
+                // onProgress is called from several chunk coroutines at once, hence the lock.
+                val speedCalculator = SpeedCalculator().apply {
+                    reset(downloadedBeforeAttempt, System.currentTimeMillis())
+                }
+                val progressLock = Any()
 
                 // Re-read the row each attempt so validators learned by a previous attempt are
                 // sent in If-Range. A missing row means the download was cancelled meanwhile.
@@ -793,25 +798,25 @@ class DownloadManager(
                 val resultUri = downloader.download(
                     attemptEntity,
                     onProgress = { chunkBytes ->
-                        downloaded += chunkBytes
-                        val now = System.currentTimeMillis()
-                        val elapsed = now - lastTime
-                        if (elapsed >= 1000) {
-                            val speed = (((downloaded - lastByte) * 1000L) / elapsed).coerceAtLeast(0L)
-                            val remainBytes = entity.totalBytes - downloaded
-                            val remainTime = if (speed > 0) remainBytes * 1000L / speed else 0L
-                            lastByte = downloaded
-                            lastTime = now
-                            update(
-                                id, DownloadState.Running(id, DownloadProgress(
+                        val progress = synchronized(progressLock) {
+                            downloaded += chunkBytes
+                            val speed = speedCalculator.sample(downloaded, System.currentTimeMillis())
+                            if (speed == null) {
+                                null
+                            } else {
+                                val remainBytes =
+                                    if (entity.totalBytes > 0) entity.totalBytes - downloaded else -1L
+                                DownloadProgress(
                                     totalBytes = entity.totalBytes,
                                     downloadBytes = downloaded,
                                     speedBytesPerSec = speed,
-                                    remainingTimeMillis = remainTime,
+                                    // 0 when unknown (no total size or no speed yet), as before.
+                                    remainingTimeMillis = speedCalculator.etaMillis(remainBytes).coerceAtLeast(0L),
                                     status = DownloadStatus.RUNNING
-                                ))
-                            )
+                                )
+                            }
                         }
+                        if (progress != null) update(id, DownloadState.Running(id, progress))
                     },
                     isPaused = { shouldStop(id) }
                 )

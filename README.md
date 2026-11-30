@@ -278,6 +278,19 @@ The library posts its own notifications. The host app needs no notification code
 | Failed | Resume, Cancel |
 | Completed | none |
 
+**Progress text (1.6.0+).** The running notification shows the downloaded size, the total file size and the speed. The paused notification shows the size without the speed:
+
+| State | Title | Text | Sub text |
+|-------|-------|------|----------|
+| Running | `در حال دانلود 45%` | `120.5 MB / 1.20 GB • 2.3 MB/s` | `3m 10s مانده` (time left, when it can be estimated) |
+| Running, total size unknown | `در حال دانلود` | `120.5 MB • 2.3 MB/s` | none. The progress bar is indeterminate |
+| Paused | `دانلود متوقف شد` | `45% • 120.5 MB / 1.20 GB` | none |
+| Paused, total size unknown | `دانلود متوقف شد` | `120.5 MB` | none |
+
+- Sizes use binary units (1 KB = 1024 B) and Latin digits on every device language (`FormatUtils.formatBytes`).
+- The speed is smoothed with an exponential moving average over about 1-second windows (`SpeedCalculator`), so it does not jump on every packet. The same smoothed value is in `DownloadProgress.speedBytesPerSec`, and the time left is in `remainingTimeMillis`.
+- The notification is updated at most about once per second per download (`NotificationThrottle`), so Android does not drop updates.
+
 - **Resume** continues from the saved bytes, from both `Paused` and `Failed`.
 - **Cancel** stops the transfer and deletes its row, chunk rows and temp folder, then removes the notification.
 
@@ -288,7 +301,16 @@ The button labels are string resources. Override any of them in your app's `res/
 <string name="turbo_notification_action_resume">Resume</string>
 <string name="turbo_notification_action_cancel">Cancel</string>
 <string name="turbo_notification_failed_text">Tap Resume to continue where it stopped</string>
+<string name="turbo_notification_running_title">Downloading %1$d%%</string>
+<string name="turbo_notification_running_title_unknown_total">Downloading</string>
+<string name="turbo_notification_running_text">%1$s / %2$s • %3$s</string>
+<string name="turbo_notification_running_text_unknown_total">%1$s • %2$s</string>
+<string name="turbo_notification_eta">%1$s left</string>
+<string name="turbo_notification_paused_text">%1$d%% • %2$s / %3$s</string>
+<string name="turbo_notification_paused_text_unknown_total">%1$s</string>
 ```
+
+Keep the same placeholders: `%1$d` is the percent, and the `%s` values are already formatted sizes and speed.
 
 ---
 
@@ -323,6 +345,8 @@ The button labels are string resources. Override any of them in your app's `res/
 - `RangeNotSupportedException` and `RemoteFileChangedException` (both `NonRetryableDownloadException`).
 - Recovery after process death: downloads left `RUNNING` become `PAUSED`, ready to resume.
 - Notifications: Cancel on running and paused downloads, and Resume and Cancel on failed downloads. Labels are string resources.
+- Running notification shows downloaded size / total size • speed (plus time left). Paused shows percent • downloaded / total. Unknown total sizes are handled. Updates are limited to about one per second.
+- `FormatUtils.formatBytes`, `formatBytesPerSecond` and `formatProgressBytes`, and a smoothed `SpeedCalculator` (EMA) behind `DownloadProgress.speedBytesPerSec` and `remainingTimeMillis`.
 
 **Migration notes**
 
