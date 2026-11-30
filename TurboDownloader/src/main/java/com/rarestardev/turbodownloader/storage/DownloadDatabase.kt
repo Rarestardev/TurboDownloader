@@ -1,10 +1,13 @@
 package com.rarestardev.turbodownloader.storage
 
+import android.content.Context
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.rarestardev.turbodownloader.state.DownloadStatus
 import com.rarestardev.turbodownloader.storage.converter.DownloadConverters
 
 @Database(
@@ -20,6 +23,52 @@ abstract class DownloadDatabase : RoomDatabase() {
     abstract fun dao(): DownloadDao
 
     companion object {
+
+        const val DB_NAME = "chunk_downloads.db"
+
+        /**
+         * v1 (library 1.2.1–1.2.3) -> v2 (library 1.4.0). The 1.4.0 release only
+         * bumped the `@Database` version; the columns were unchanged. Room still
+         * needs an explicit migration or it cannot open a v1 `chunk_downloads.db`
+         * (the error hosts saw after jumping to 1.6.1: "A migration from 1 to 4
+         * was required but not found").
+         *
+         * The table is rebuilt so `status` is TEXT using the [DownloadStatus]
+         * name. A v1 database created without a TypeConverter may have stored
+         * the enum ordinal (INTEGER); those values also match `'0'`..`'6'` here.
+         * Names already stored as text are kept. The result matches the exported
+         * v2 schema.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `downloads_new` (
+                      `id` TEXT NOT NULL,
+                      `url` TEXT NOT NULL,
+                      `fileName` TEXT NOT NULL,
+                      `totalBytes` INTEGER NOT NULL,
+                      `chunkCount` INTEGER NOT NULL,
+                      `status` TEXT NOT NULL,
+                      PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `downloads_new` (
+                      `id`, `url`, `fileName`, `totalBytes`, `chunkCount`, `status`
+                    )
+                    SELECT
+                      `id`, `url`, `fileName`, `totalBytes`, `chunkCount`,
+                      ${DownloadStatusLegacyMapper.statusCaseSql()}
+                    FROM `downloads`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `downloads`")
+                db.execSQL("ALTER TABLE `downloads_new` RENAME TO `downloads`")
+            }
+        }
 
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -45,10 +94,34 @@ abstract class DownloadDatabase : RoomDatabase() {
         }
 
         /**
-         * Every migration of this database, in order. Pass it to
-         * `Room.databaseBuilder(...).addMigrations(*ALL_MIGRATIONS)` so every builder of
-         * `chunk_downloads.db` stays in sync.
+         * Every migration of this database, in order. Use [open] so every
+         * builder of [DB_NAME] stays in sync (v1 -> v2 -> v3 -> v4).
          */
-        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_2_3, MIGRATION_3_4)
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4
+        )
+
+        /**
+         * Opens [DB_NAME] and applies [ALL_MIGRATIONS].
+         *
+         * [RoomDatabase.Builder.fallbackToDestructiveMigration] and
+         * [RoomDatabase.Builder.fallbackToDestructiveMigrationOnDowngrade]
+         * are last resorts only. This database holds resumable chunk state,
+         * so dropping it loses in-flight resume data but never the finished
+         * files on disk.
+         */
+        fun open(context: Context): DownloadDatabase {
+            return Room.databaseBuilder(
+                context.applicationContext,
+                DownloadDatabase::class.java,
+                DB_NAME
+            )
+                .addMigrations(*ALL_MIGRATIONS)
+                .fallbackToDestructiveMigrationOnDowngrade(true)
+                .fallbackToDestructiveMigration(true)
+                .build()
+        }
     }
 }

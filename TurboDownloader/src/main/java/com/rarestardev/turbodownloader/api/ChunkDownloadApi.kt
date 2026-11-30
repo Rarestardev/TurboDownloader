@@ -2,7 +2,6 @@ package com.rarestardev.turbodownloader.api
 
 import android.annotation.SuppressLint
 import android.content.Context
-import androidx.room.Room
 import com.rarestardev.turbodownloader.core.DownloadManager
 import com.rarestardev.turbodownloader.listener.DownloadNotificationListener
 import com.rarestardev.turbodownloader.service.DownloadManagerHolder
@@ -26,14 +25,7 @@ object ChunkDownloadApi {
             val appContext =
                 context.applicationContext
 
-            val db =
-                Room.databaseBuilder(
-                    appContext,
-                    DownloadDatabase::class.java,
-                    "chunk_downloads.db"
-                )
-                    .addMigrations(*DownloadDatabase.ALL_MIGRATIONS) // v2->v3->v4, see DownloadDatabase
-                    .build()
+            val db = DownloadDatabase.open(appContext)
 
             val scope =
                 CoroutineScope(
