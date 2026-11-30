@@ -15,6 +15,15 @@ import okio.use
 import java.io.File
 
 object MergeChunksHelper {
+    /**
+     * Concatenates the `.part` files of [chunks] (ordered by index) into the public Downloads
+     * folder and returns the Uri of the result, or null when the merge failed.
+     *
+     * Since 1.6.0 the `.part` files are deleted only **after** the whole merge succeeded
+     * (see [deleteMergedParts]). If writing fails half way, every `.part` file is still on disk,
+     * so the manager can retry the merge without downloading anything again.
+     * Chunk files are resolved with [DownloadTempFiles.chunkFile].
+     */
     fun mergeChunkToDownloads(
         context: Context,
         chunks: List<ChunkEntity>,
@@ -46,11 +55,10 @@ object MergeChunksHelper {
                 try {
                     resolver.openOutputStream(it)?.use { outputStream ->
                         chunks.sortedBy { sort -> sort.index }.forEach { chunk ->
-                            val chunkFile = File(tempDir, "chunk_${chunk.index}.part")
+                            val chunkFile = DownloadTempFiles.chunkFile(tempDir, chunk.index)
                             chunkFile.inputStream().use { input ->
                                 input.copyTo(outputStream)
                             }
-                            chunkFile.delete() // delete when file is merged
                         }
                     }
 
@@ -61,6 +69,8 @@ object MergeChunksHelper {
 
                     contentValue.put(MediaStore.Downloads.DATE_MODIFIED, System.currentTimeMillis() / 1000)
                     resolver.update(uri, contentValue, null, null)
+                    // Delete the parts only now that the merged file is complete and published.
+                    deleteMergedParts(chunks, tempDir)
                     return uri
                 } catch (e: Exception) {
                     resolver.delete(uri, null, null)
@@ -88,11 +98,10 @@ object MergeChunksHelper {
             try {
                 outputFile.outputStream().use { outputStream ->
                     chunks.sortedBy { sort -> sort.index }.forEach { chunk ->
-                        val chunkFile = File(tempDir, "chunk_${chunk.index}.part")
+                        val chunkFile = DownloadTempFiles.chunkFile(tempDir, chunk.index)
                         chunkFile.inputStream().use { input ->
                             input.copyTo(outputStream)
                         }
-                        chunkFile.delete()
                     }
                 }
 
@@ -111,7 +120,11 @@ object MergeChunksHelper {
                 val uri = context.contentResolver.insert(
                     MediaStore.Files.getContentUri("external"), values
                 )
-                return uri
+                // Delete the parts only now that every byte was written.
+                deleteMergedParts(chunks, tempDir)
+                // The file is complete even if MediaStore indexing failed; never report it as a
+                // failed merge (its parts are already gone), fall back to a file:// Uri instead.
+                return uri ?: Uri.fromFile(outputFile)
             } catch (e: Exception) {
                 outputFile.delete()
                 Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, e.message ?: "")
@@ -120,5 +133,10 @@ object MergeChunksHelper {
         }
 
         return null
+    }
+
+    /** Removes the `.part` files of [chunks] after a successful merge. */
+    private fun deleteMergedParts(chunks: List<ChunkEntity>, tempDir: File) {
+        chunks.forEach { chunk -> DownloadTempFiles.chunkFile(tempDir, chunk.index).delete() }
     }
 }

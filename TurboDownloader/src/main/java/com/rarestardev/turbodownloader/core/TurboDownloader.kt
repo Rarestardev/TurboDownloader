@@ -28,7 +28,8 @@ class TurboDownloader private constructor(
     private val context: Context,
     private val threadCount: Int,
     private val showFormatter: Boolean,
-    private val autoThreading: Boolean
+    private val autoThreading: Boolean,
+    private val retryPolicy: RetryPolicy
 ) {
     private var queueFinishedListener: ScheduledQueueFinishedListener? = null
 
@@ -36,6 +37,8 @@ class TurboDownloader private constructor(
         created.onScheduledQueueFinished = {
             queueFinishedListener?.onScheduledQueueFinished()
         }
+        // Process-wide: the most recently built TurboDownloader defines the retry policy.
+        created.retryPolicy = retryPolicy
     }
     private var notificationListener: DownloadNotificationListener? = null
     private var connectionListener: NetworkConnectionListener? = null
@@ -130,6 +133,12 @@ class TurboDownloader private constructor(
     }
 
     fun pause(id: DownloadId) = manager.pause(id)
+
+    /**
+     * Starts or continues [id] from PAUSED, QUEUED or FAILED. Since 1.6.0 a FAILED download
+     * keeps its partial data, so this continues from the saved bytes (HTTP `Range`) instead of
+     * downloading again from zero.
+     */
     fun resume(id: DownloadId) = manager.resume(id)
 
     fun removeDownloadFile(id: DownloadId, withFile: Boolean) =
@@ -319,6 +328,7 @@ class TurboDownloader private constructor(
         private var showFormatter: Boolean = false
         private var autoThreading: Boolean = false
         private var scheduleOverride: Boolean? = null
+        private var retryPolicy: RetryPolicy = RetryPolicy()
 
         fun setAutoThreading(enabled: Boolean) = apply {
             autoThreading = enabled
@@ -338,6 +348,14 @@ class TurboDownloader private constructor(
          */
         fun enableSchedule(enabled: Boolean = true) = apply { scheduleOverride = enabled }
 
+        /**
+         * Automatic retry settings (since 1.6.0). Default: [RetryPolicy] with 5 attempts and an
+         * exponential backoff of about 2s, 4s, 8s, 16s (max 60s, ±20% jitter). Every retry
+         * resumes from the bytes already saved. Use [RetryPolicy.NONE] to disable retries.
+         * The download manager is shared by the whole process, so the last built instance wins.
+         */
+        fun setRetryPolicy(policy: RetryPolicy) = apply { retryPolicy = policy }
+
         fun build(): TurboDownloader {
             if (threadCount <= 0)
                 throw IllegalArgumentException("Thread count must be greater than 0")
@@ -349,7 +367,8 @@ class TurboDownloader private constructor(
                 context = context.applicationContext,
                 threadCount = threadCount,
                 showFormatter = showFormatter,
-                autoThreading = autoThreading
+                autoThreading = autoThreading,
+                retryPolicy = retryPolicy
             )
             scheduleOverride?.let { downloader.scheduleEnabled = it }
             return downloader

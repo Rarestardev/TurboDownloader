@@ -9,6 +9,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.rarestardev.turbodownloader.engine.ChunkDownloader
+import com.rarestardev.turbodownloader.engine.NonRetryableDownloadException
 import com.rarestardev.turbodownloader.model.DownloadProgress
 import com.rarestardev.turbodownloader.model.DownloadRequest
 import com.rarestardev.turbodownloader.model.ScheduleSignal
@@ -20,11 +21,13 @@ import com.rarestardev.turbodownloader.state.PauseReason
 import com.rarestardev.turbodownloader.storage.DownloadDao
 import com.rarestardev.turbodownloader.storage.DownloadEntity
 import com.rarestardev.turbodownloader.storage.DownloadScheduleStorage
+import com.rarestardev.turbodownloader.utils.DownloadTempFiles
 import com.rarestardev.turbodownloader.utils.TurboConstants
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable.isActive
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +36,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
 
 class DownloadManager(
     private val dao: DownloadDao,
@@ -59,6 +61,14 @@ class DownloadManager(
     private var cohortNotified = false
 
     internal var onScheduledQueueFinished: (() -> Unit)? = null
+
+    /**
+     * Automatic retry/backoff settings used by every transfer (since 1.6.0).
+     * Set through `TurboDownloader.Builder.setRetryPolicy`. The manager is a process-wide
+     * singleton, so the last value set wins. Retries always resume from the saved chunks.
+     */
+    @Volatile
+    var retryPolicy: RetryPolicy = RetryPolicy()
 
     internal fun activeTransferIds(): List<String> = transfers.activeIds()
 
@@ -97,6 +107,64 @@ class DownloadManager(
         }
     )
 
+    /**
+     * Process-death recovery, started once when the manager is created (since 1.6.0).
+     *
+     * A row can only be RUNNING in Room while a job of this process transfers it. When the
+     * process was killed (swipe from recents, OOM, crash, force-stop) such rows stay RUNNING
+     * although nothing downloads them. Here they are moved to PAUSED with
+     * [PauseReason.MANUAL] and a [DownloadState.Paused] is published, so the host UI and the
+     * paused notification (when the service is running) show **Resume**. They are not restarted
+     * automatically, not even by a schedule window; the user resumes them, and the transfer
+     * continues from the saved chunks.
+     *
+     * Every path that starts a transfer joins this job first, so recovery can never overwrite
+     * a transfer that was started right after launch.
+     */
+    private val recoveryJob: Job = scope.launch(Dispatchers.IO) {
+        recoverInterruptedDownloads()
+    }
+
+    /** See [recoveryJob]. */
+    private suspend fun recoverInterruptedDownloads() {
+        try {
+            val stale = dao.getAllDownloadsOnce().filter { it.status == DownloadStatus.RUNNING }
+            stale.forEach { entity ->
+                val id = DownloadId(entity.id)
+                dao.updateStatusAndPauseReason(
+                    entity.id,
+                    DownloadStatus.PAUSED.name,
+                    PauseReason.MANUAL.name
+                )
+                update(
+                    id,
+                    DownloadState.Paused(
+                        id,
+                        DownloadProgress(
+                            totalBytes = entity.totalBytes,
+                            downloadBytes = downloadedBytes(id),
+                            status = DownloadStatus.PAUSED
+                        )
+                    )
+                )
+            }
+            if (stale.isNotEmpty()) {
+                Log.i(
+                    TurboConstants.TURBO_DOWNLOADER_LOG,
+                    "Recovered ${stale.size} download(s) left RUNNING by a killed process; marked PAUSED"
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, "Recovery of interrupted downloads failed: ${e.message}")
+        }
+    }
+
+    /** Bytes already saved for [id], summed from its Room chunk rows. */
+    private suspend fun downloadedBytes(id: DownloadId): Long =
+        dao.getChunks(id.value).sumOf { it.downloaded }
+
     private fun isPaused(id: DownloadId): Boolean =
         synchronized(schedulerLock) {
             id in manualPausedIds || id in schedulePausedIds || transfers.isStopRequested(id.value)
@@ -122,7 +190,9 @@ class DownloadManager(
         val id = DownloadId(UUID.randomUUID().toString())
 
         scope.launch(Dispatchers.IO) {
-            val totalSize = downloader.getFileSize(request.uri)
+            // HEAD: size + ETag/Last-Modified. The validators are stored for If-Range on resume.
+            val remote = downloader.fetchRemoteInfo(request.uri)
+            val totalSize = remote.size
 
             val actualThreadCount = if (request.autoThreading && totalSize > 0) {
                 computeAutoThreadCount(totalSize)
@@ -136,7 +206,9 @@ class DownloadManager(
                 fileName = request.fileName,
                 totalBytes = totalSize,
                 chunkCount = actualThreadCount,
-                status = DownloadStatus.QUEUED
+                status = DownloadStatus.QUEUED,
+                etag = remote.etag,
+                lastModified = remote.lastModified
             )
 
             Log.d(
@@ -157,10 +229,19 @@ class DownloadManager(
         return id
     }
 
+    /**
+     * Starts or continues [id]. Works for QUEUED, PAUSED (any reason, including downloads
+     * recovered after process death) and FAILED downloads; it is also what the Resume button
+     * of the paused and failed notifications calls. The transfer always continues from the
+     * saved chunk rows and `.part` files using HTTP `Range` (+ `If-Range`). A COMPLETED
+     * download is ignored.
+     */
     fun resume(id: DownloadId) {
         scope.launch(Dispatchers.IO) {
+            recoveryJob.join()
 
             val entity = dao.getDownload(id.value) ?: return@launch
+            if (entity.status == DownloadStatus.COMPLETED) return@launch
 
             synchronized(schedulerLock) {
                 manualPausedIds.remove(id)
@@ -297,6 +378,7 @@ class DownloadManager(
         synchronized(jobs) {
             if (jobs[id.value]?.isActive == true) return
             val job = scope.launch(Dispatchers.IO) {
+                recoveryJob.join()
                 if (isManuallyPaused(id)) {
                     startAdmitted(transfers.onSlotReleased(id.value))
                     return@launch
@@ -402,6 +484,7 @@ class DownloadManager(
         if (!canStartNow()) return
 
         scope.launch(Dispatchers.IO) {
+            recoveryJob.join() // never auto-start a row that recovery is about to mark PAUSED
             val downloads = dao.getAllDownloadsOnce()
             if (releaseHeldQueue) {
                 val cohort = downloads.filter { entity ->
@@ -465,21 +548,35 @@ class DownloadManager(
         }
     }
 
+    /**
+     * Cancels [id] in any state (running, paused, queued or failed).
+     *
+     * Cancel is one of the only two places that delete partial data (the other is a successful
+     * merge): the running job is stopped and awaited, its transfer slot is released, then the
+     * chunk rows, the download row and the temp folder [DownloadTempFiles.tempDir] are deleted.
+     */
     fun cancel(id: DownloadId) {
         scope.launch(Dispatchers.IO) {
-            jobs[id.value]?.cancel()
-            jobs.remove(id.value)
+            val job = synchronized(jobs) { jobs.remove(id.value) }
 
             update(
                 id,
                 DownloadState.Cancelled(id)
             )
 
+            // Wait until the transfer really stopped so nothing writes into a deleted folder.
+            job?.cancelAndJoin()
+
+            synchronized(schedulerLock) {
+                manualPausedIds.remove(id)
+                schedulePausedIds.remove(id)
+            }
+            startAdmitted(transfers.onSlotReleased(id.value))
+
             dao.deleteChunks(id.value)
             dao.deleteDownload(id.value)
 
-            val tempDir = File(context.filesDir, "chunks_${id.value}")
-            if (tempDir.exists()) tempDir.deleteRecursively()
+            DownloadTempFiles.deleteTempDir(context, id.value)
 
             stopServiceIfIdle()
         }
@@ -544,19 +641,22 @@ class DownloadManager(
                 }
 
                 dao.updateStatus(id.value, DownloadStatus.COMPLETED.name)
+                // Merge succeeded: the partial data is no longer needed.
+                dao.deleteChunks(id.value)
+                DownloadTempFiles.deleteTempDir(context, id.value)
                 update(id, DownloadState.Completed(id, file))
 
                 Log.d(TurboConstants.TURBO_DOWNLOADER_LOG, "enqueueInternal")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                // FAILED keeps chunk rows and .part files so resume() continues from them.
                 dao.updateStatus(id.value, DownloadStatus.FAILED.name)
                 update(id, DownloadState.Failed(id, e))
             } finally {
                 jobs.remove(id.value)
-
-                if (!isPaused(id)) {
-                    val tempDir = File(context.cacheDir, "${id.value}_tmp")
-                    if (tempDir.exists()) tempDir.deleteRecursively()
-                }
+                // Since 1.6.0 nothing is deleted here (previously the wrong cacheDir/{id}_tmp was
+                // removed on failure). Temp data is removed only on success (above) or by cancel().
             }
         }
 
@@ -628,13 +728,17 @@ class DownloadManager(
         return dao.getAllQueuedDownloads()
     }
 
+    /**
+     * Removes leftover temp folders ([DownloadTempFiles.tempDir]) of COMPLETED or CANCELLED
+     * downloads. Folders of PAUSED, FAILED, QUEUED or RUNNING downloads are kept so they can
+     * still be resumed.
+     */
     fun release() {
         scope.launch(Dispatchers.IO) {
             val downloads = dao.getAllDownloadsOnce()
             downloads.forEach { download ->
                 if (download.status == DownloadStatus.COMPLETED || download.status == DownloadStatus.CANCELLED) {
-                    val tempDir = File(context.filesDir, "chunks_${download.id}")
-                    if (tempDir.exists()) tempDir.deleteRecursively()
+                    DownloadTempFiles.deleteTempDir(context, download.id)
                 }
             }
         }
@@ -645,35 +749,55 @@ class DownloadManager(
         )
     }
 
-    private suspend fun executeDownload(entity: DownloadEntity){
+    /**
+     * Runs one transfer of [entity] with automatic retries (rewritten in 1.6.0).
+     *
+     * - Every attempt, retry and later resume continues from what is already saved: the Room
+     *   chunk rows, the `.part` files in [DownloadTempFiles.tempDir] and an HTTP `Range` request
+     *   with `If-Range`. The old "full restart" branch that deleted the chunks and reset the
+     *   progress to zero was removed.
+     * - Between attempts it waits [RetryPolicy.delayForRetry] (exponential backoff with cap and
+     *   jitter). A pause, schedule end or concurrency stop during that wait is honored at once.
+     * - A [NonRetryableDownloadException] (server ignores ranges, remote file changed, 4xx)
+     *   skips the remaining attempts.
+     * - After the last attempt the download becomes FAILED and **keeps** its partial data, so
+     *   [resume] (or the Resume button of the failed notification) continues from it.
+     * - Only after a successful merge are the chunk rows and the temp folder deleted.
+     * - Coroutine cancellation (from [cancel]) is rethrown and never counted as a failure.
+     */
+    private suspend fun executeDownload(entity: DownloadEntity) {
         val id = DownloadId(entity.id)
-        val maxRetries = 3
-        var currentAttempt = 1
-        var downloadedBeforeRetry = dao.getChunks(id.value).sumOf { it.downloaded }
+        val policy = retryPolicy
+        var attempt = 1
 
-        while (currentAttempt <= maxRetries){
-            if (shouldStop(id)){
-                val downloaded = dao.getChunks(id.value).sumOf { it.downloaded }
-                haltTransfer(id, entity.totalBytes, downloaded)
+        while (true) {
+            if (shouldStop(id)) {
+                haltTransfer(id, entity.totalBytes, downloadedBytes(id))
                 return
             }
 
+            // Progress always starts from the bytes already on disk, never from zero.
+            val downloadedBeforeAttempt = downloadedBytes(id)
+
             try {
                 dao.updateStatus(id.value, DownloadStatus.RUNNING.name)
-                update(id, DownloadState.Running(id, DownloadProgress(entity.totalBytes, downloadedBeforeRetry)))
+                update(id, DownloadState.Running(id, DownloadProgress(entity.totalBytes, downloadedBeforeAttempt)))
 
-                var downloaded = downloadedBeforeRetry
+                var downloaded = downloadedBeforeAttempt
                 var lastByte = downloaded
                 var lastTime = System.currentTimeMillis()
 
+                // Re-read the row each attempt so validators learned by a previous attempt are
+                // sent in If-Range. A missing row means the download was cancelled meanwhile.
+                val attemptEntity = dao.getDownload(id.value) ?: return
                 val resultUri = downloader.download(
-                    entity,
+                    attemptEntity,
                     onProgress = { chunkBytes ->
                         downloaded += chunkBytes
                         val now = System.currentTimeMillis()
                         val elapsed = now - lastTime
                         if (elapsed >= 1000) {
-                            val speed = ((downloaded - lastByte) * 1000L) / elapsed
+                            val speed = (((downloaded - lastByte) * 1000L) / elapsed).coerceAtLeast(0L)
                             val remainBytes = entity.totalBytes - downloaded
                             val remainTime = if (speed > 0) remainBytes * 1000L / speed else 0L
                             lastByte = downloaded
@@ -698,48 +822,66 @@ class DownloadManager(
                 }
 
                 dao.updateStatus(id.value, DownloadStatus.COMPLETED.name)
+                // Merge succeeded: only now are the chunk rows and the temp folder deleted.
+                dao.deleteChunks(id.value)
+                DownloadTempFiles.deleteTempDir(context, id.value)
                 update(id, DownloadState.Completed(id, resultUri))
                 startAdmitted(transfers.onSlotReleased(id.value))
                 maybeFinishScheduledQueueRun()
                 return
 
+            } catch (e: CancellationException) {
+                // cancel() stopped this job; it releases the slot and deletes the data itself.
+                throw e
             } catch (e: Exception) {
                 if (isPaused(id)) {
-                    val downloaded = dao.getChunks(id.value).sumOf { it.downloaded }
-                    haltTransfer(id, entity.totalBytes, downloaded)
+                    haltTransfer(id, entity.totalBytes, downloadedBytes(id))
                     return
                 }
-                @Suppress("DEPRECATION")
-                if (!isActive) return   // cancellation
 
-                Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, "Download failed (attempt $currentAttempt/$maxRetries): ${e.message}")
+                val retryable = e !is NonRetryableDownloadException
+                Log.e(
+                    TurboConstants.TURBO_DOWNLOADER_LOG,
+                    "Download failed (attempt $attempt/${policy.maxAttempts}, retryable=$retryable): ${e.message}"
+                )
 
-                if (currentAttempt < maxRetries) {
-                    if (currentAttempt < maxRetries - 1) {
-                        Log.i(TurboConstants.TURBO_DOWNLOADER_LOG, "Retrying resume in 3s...")
-                        delay(3.seconds)
-                        downloadedBeforeRetry = dao.getChunks(id.value).sumOf { it.downloaded }
-                    } else {
-                        Log.i(TurboConstants.TURBO_DOWNLOADER_LOG, "Retrying full restart in 3s...")
-                        delay(3.seconds)
-                        dao.deleteChunks(id.value)
-                        val tempDir = File(context.filesDir, "chunks_${entity.id}")
-                        if (tempDir.exists()) tempDir.deleteRecursively()
-                        downloadedBeforeRetry = 0
-                    }
-
-                    update(id, DownloadState.Running(id, DownloadProgress(entity.totalBytes, downloadedBeforeRetry)))
-                    currentAttempt++
+                if (retryable && attempt < policy.maxAttempts) {
+                    val saved = downloadedBytes(id)
+                    val waitMillis = policy.delayForRetry(attempt)
+                    Log.i(
+                        TurboConstants.TURBO_DOWNLOADER_LOG,
+                        "Retrying in ${waitMillis}ms, resuming from $saved bytes (Range)"
+                    )
+                    update(id, DownloadState.Running(id, DownloadProgress(entity.totalBytes, saved)))
+                    waitBeforeRetry(id, waitMillis)
+                    attempt++
                 } else {
-                    dao.updateStatus(id.value, DownloadStatus.FAILED.name)
+                    // FAILED keeps the chunk rows and .part files: resume() continues from them.
+                    dao.updateStatusAndPauseReason(
+                        id.value,
+                        DownloadStatus.FAILED.name,
+                        PauseReason.NONE.name
+                    )
                     update(id, DownloadState.Failed(id, e))
                     startAdmitted(transfers.onSlotReleased(id.value))
                     maybeFinishScheduledQueueRun()
-                    val tempDir = File(context.filesDir, "chunks_${entity.id}")
-                    if (tempDir.exists()) tempDir.deleteRecursively()
                     return
                 }
             }
+        }
+    }
+
+    /**
+     * Sleeps [waitMillis] before the next retry, in short steps, and returns early as soon as
+     * the download should stop (manual pause, schedule end, concurrency stop). The caller's
+     * loop then halts the transfer instead of retrying.
+     */
+    private suspend fun waitBeforeRetry(id: DownloadId, waitMillis: Long) {
+        var left = waitMillis
+        while (left > 0 && !shouldStop(id)) {
+            val step = minOf(left, RETRY_WAIT_STEP_MILLIS)
+            delay(step)
+            left -= step
         }
     }
 
@@ -760,8 +902,7 @@ class DownloadManager(
             dao.deleteChunks(id.value)
             dao.deleteDownload(id.value)
 
-            val tempDir = File(context.filesDir, "chunks_${id.value}")
-            if (tempDir.exists()) tempDir.deleteRecursively()
+            DownloadTempFiles.deleteTempDir(context, id.value)
 
             if (deleteFile && currentState is DownloadState.Completed) {
                 val fileUri: Uri =
@@ -815,9 +956,11 @@ class DownloadManager(
     suspend fun addToQueue(request: DownloadRequest): DownloadId {
         val id = DownloadId(UUID.randomUUID().toString())
 
-        val totalSize = withContext(Dispatchers.IO) {
-            downloader.getFileSize(request.uri)
+        // HEAD: size + ETag/Last-Modified. The validators are stored for If-Range on resume.
+        val remote = withContext(Dispatchers.IO) {
+            downloader.fetchRemoteInfo(request.uri)
         }
+        val totalSize = remote.size
 
         val actualThreadCount =
             if (request.autoThreading && totalSize > 0) {
@@ -832,7 +975,9 @@ class DownloadManager(
             fileName = request.fileName,
             totalBytes = totalSize,
             chunkCount = actualThreadCount,
-            status = DownloadStatus.QUEUED
+            status = DownloadStatus.QUEUED,
+            etag = remote.etag,
+            lastModified = remote.lastModified
         )
 
         withContext(Dispatchers.IO) {
@@ -846,5 +991,10 @@ class DownloadManager(
         )
 
         return id
+    }
+
+    private companion object {
+        /** Granularity of [waitBeforeRetry]; how fast a pause during a backoff is noticed. */
+        const val RETRY_WAIT_STEP_MILLIS = 250L
     }
 }

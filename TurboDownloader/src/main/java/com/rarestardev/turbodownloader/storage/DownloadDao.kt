@@ -43,6 +43,17 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads")
     suspend fun getAllDownloadsOnce(): List<DownloadEntity>
 
+    /**
+     * Saves the remote validators used for `If-Range` (since 1.6.0).
+     * Called when the first successful response of a download that had none is received.
+     */
+    @Query("UPDATE downloads SET etag = :etag, lastModified = :lastModified WHERE id = :id")
+    suspend fun updateValidators(
+        id: String,
+        etag: String?,
+        lastModified: String?
+    )
+
     @Query("SELECT * FROM downloads")
     fun getAllDownloads(): Flow<List<DownloadEntity>>
 

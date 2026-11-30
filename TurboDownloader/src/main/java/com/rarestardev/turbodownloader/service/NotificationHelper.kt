@@ -68,6 +68,11 @@ internal object NotificationHelper {
             .build()
     }
 
+    /**
+     * Ongoing notification of a running download with **Pause** and **Cancel** actions.
+     * Cancel was enabled in 1.6.0; labels come from string resources so the host app can
+     * override them (`turbo_notification_action_pause`, `turbo_notification_action_cancel`).
+     */
     fun create(context: Context, id: DownloadId, progress: Int): Notification {
         createChannel(context)
         return NotificationCompat.Builder(context, CHANNEL_ID)
@@ -90,26 +95,24 @@ internal object NotificationHelper {
             .setContentIntent(notificationClickIntent(context, id))
             .addAction(
                 android.R.drawable.ic_media_pause,
-                "توقف",
+                context.getString(R.string.turbo_notification_action_pause),
                 actionIntent(
                     context,
                     id,
                     ACTION_PAUSE
                 )
             )
-            /*.addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "لغو",
-                actionIntent(
-                    context,
-                    id,
-                    ACTION_CANCEL
-                )
-            )*/
+            // Cancel: DownloadReceiver -> DownloadService(ACTION_CANCEL) -> DownloadManager.cancel
+            .addAction(cancelAction(context, id))
             .build()
     }
 
 
+    /**
+     * Notification of a paused download with **Resume** and **Cancel** actions (Cancel enabled
+     * in 1.6.0). Also shown for downloads that were RUNNING when the process was killed: the
+     * manager marks them PAUSED on start-up so this Resume button is available.
+     */
     fun createPaused(
         context: Context,
         id: DownloadId,
@@ -126,27 +129,12 @@ internal object NotificationHelper {
                 "$progress%"
             )
             .setOngoing(true)
-            .addAction(
-                android.R.drawable.ic_media_play,
-                "ادامه",
-                actionIntent(
-                    context,
-                    id,
-                    ACTION_RESUME
-                )
-            )
+            .addAction(resumeAction(context, id))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            /*.addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "لغو",
-                actionIntent(
-                    context,
-                    id,
-                    ACTION_CANCEL
-                )
-            )*/
+            // Cancel: DownloadReceiver -> DownloadService(ACTION_CANCEL) -> DownloadManager.cancel
+            .addAction(cancelAction(context, id))
             .build()
     }
 
@@ -169,8 +157,20 @@ internal object NotificationHelper {
     }
 
 
+    /**
+     * Notification for a download in the FAILED state (since 1.6.0 it has actions).
+     *
+     * - **Resume** sends [ACTION_RESUME] -> `DownloadManager.resume(id)`. The download continues
+     *   from the bytes already saved (Room chunk rows + `.part` files + HTTP `Range`), it does not
+     *   start from zero, because a failure no longer deletes the partial data.
+     * - **Cancel** sends [ACTION_CANCEL] -> `DownloadManager.cancel(id)`, which deletes the row,
+     *   the chunk rows and the temp folder, and removes this notification.
+     *
+     * @param id the failed download; used for the action intents.
+     */
     fun createFailed(
-        context: Context
+        context: Context,
+        id: DownloadId
     ): Notification {
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(
@@ -179,9 +179,31 @@ internal object NotificationHelper {
             .setContentTitle(
                 "خطا در دانلود"
             )
+            .setContentText(
+                context.getString(R.string.turbo_notification_failed_text)
+            )
+            .setContentIntent(notificationClickIntent(context, id))
+            .addAction(resumeAction(context, id))
+            .addAction(cancelAction(context, id))
             .setAutoCancel(true)
             .build()
     }
+
+    /** "Resume" button (label from `R.string.turbo_notification_action_resume`). */
+    private fun resumeAction(context: Context, id: DownloadId): NotificationCompat.Action =
+        NotificationCompat.Action(
+            android.R.drawable.ic_media_play,
+            context.getString(R.string.turbo_notification_action_resume),
+            actionIntent(context, id, ACTION_RESUME)
+        )
+
+    /** "Cancel" button (label from `R.string.turbo_notification_action_cancel`). */
+    private fun cancelAction(context: Context, id: DownloadId): NotificationCompat.Action =
+        NotificationCompat.Action(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            context.getString(R.string.turbo_notification_action_cancel),
+            actionIntent(context, id, ACTION_CANCEL)
+        )
 
     private fun actionIntent(
         context: Context,
