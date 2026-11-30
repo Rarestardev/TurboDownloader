@@ -9,6 +9,7 @@ import com.rarestardev.turbodownloader.core.DownloadManager
 import com.rarestardev.turbodownloader.state.DownloadId
 import com.rarestardev.turbodownloader.state.DownloadState
 import com.rarestardev.turbodownloader.storage.DownloadDatabase
+import com.rarestardev.turbodownloader.utils.NotificationThrottle
 import com.rarestardev.turbodownloader.utils.TurboConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,16 @@ internal class DownloadService : Service() {
     private lateinit var manager: DownloadManager
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var foregroundStarted = false
+
+    /**
+     * At most ~1 progress notification per second per download (since 1.6.0). The state map is
+     * emitted whenever any download changes, so without this every running download would be
+     * re-posted many times per second and Android would start dropping updates.
+     * Unchanged states are skipped first so they never use up a slot; the interval is a bit
+     * under the manager's ~1s publish rate so real updates are not dropped by jitter.
+     */
+    private val progressThrottle = NotificationThrottle(intervalMillis = 750L)
+    private val lastPostedRunning = HashMap<DownloadId, DownloadState>()
 
     override fun onCreate() {
         super.onCreate()
@@ -66,8 +77,21 @@ internal class DownloadService : Service() {
                 map.forEach { (id, state) ->
                     val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
+                    if (state !is DownloadState.Running) {
+                        // Leaving Running: the next Running update must be shown at once.
+                        progressThrottle.reset(id)
+                        lastPostedRunning.remove(id)
+                    }
+
                     when (state) {
                         is DownloadState.Running -> {
+                            if (foregroundStarted && (
+                                    lastPostedRunning[id] == state ||
+                                    !progressThrottle.shouldPost(id, System.currentTimeMillis()))
+                            ) {
+                                return@forEach
+                            }
+                            lastPostedRunning[id] = state
                             if (!foregroundStarted){
 
                                 startForeground(
@@ -75,7 +99,7 @@ internal class DownloadService : Service() {
                                     NotificationHelper.create(
                                         this@DownloadService,
                                         id,
-                                        state.progress.percent
+                                        state.progress
                                     )
                                 )
 
@@ -86,7 +110,7 @@ internal class DownloadService : Service() {
                                     NotificationHelper.create(
                                         this@DownloadService,
                                         id,
-                                        state.progress.percent
+                                        state.progress
                                     )
                                 )
                             }
@@ -98,7 +122,7 @@ internal class DownloadService : Service() {
                                 NotificationHelper.createPaused(
                                     this@DownloadService,
                                     id,
-                                    state.progress.percent.toFloat()
+                                    state.progress
                                 )
                             )
                         }

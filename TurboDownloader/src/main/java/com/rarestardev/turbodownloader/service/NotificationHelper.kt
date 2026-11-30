@@ -10,7 +10,9 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.rarestardev.turbodownloader.R
+import com.rarestardev.turbodownloader.model.DownloadProgress
 import com.rarestardev.turbodownloader.state.DownloadId
+import com.rarestardev.turbodownloader.utils.FormatUtils
 import kotlin.jvm.java
 
 internal object NotificationHelper {
@@ -72,23 +74,63 @@ internal object NotificationHelper {
      * Ongoing notification of a running download with **Pause** and **Cancel** actions.
      * Cancel was enabled in 1.6.0; labels come from string resources so the host app can
      * override them (`turbo_notification_action_pause`, `turbo_notification_action_cancel`).
+     *
+     * Since 1.6.0 it shows the transferred size, the **total file size** and the speed:
+     * - title: `در حال دانلود 45%` (`turbo_notification_running_title`)
+     * - text: `120.5 MB / 1.20 GB • 2.3 MB/s` (`turbo_notification_running_text`)
+     * - sub text: remaining time, e.g. `3m 10s مانده` (`turbo_notification_eta`), only when it
+     *   can be estimated.
+     *
+     * When the total size is unknown (server sent no `Content-Length`) the text is
+     * `120.5 MB • 2.3 MB/s` (`turbo_notification_running_text_unknown_total`), the title has no
+     * percent and the progress bar is indeterminate.
+     * Updates are throttled to about one per second by `DownloadService`.
+     *
+     * @param progress latest progress; `speedBytesPerSec` is the smoothed speed of the manager.
      */
-    fun create(context: Context, id: DownloadId, progress: Int): Notification {
+    fun create(context: Context, id: DownloadId, progress: DownloadProgress): Notification {
         createChannel(context)
+        val totalKnown = progress.totalBytes > 0
+        val percent = progress.percent.coerceIn(0, 100)
+        val title = if (totalKnown) {
+            context.getString(R.string.turbo_notification_running_title, percent)
+        } else {
+            context.getString(R.string.turbo_notification_running_title_unknown_total)
+        }
+        val speed = FormatUtils.formatBytesPerSecond(progress.speedBytesPerSec)
+        val text = if (totalKnown) {
+            context.getString(
+                R.string.turbo_notification_running_text,
+                FormatUtils.formatBytes(progress.downloadBytes.coerceAtLeast(0)),
+                FormatUtils.formatBytes(progress.totalBytes),
+                speed
+            )
+        } else {
+            context.getString(
+                R.string.turbo_notification_running_text_unknown_total,
+                FormatUtils.formatBytes(progress.downloadBytes.coerceAtLeast(0)),
+                speed
+            )
+        }
+        val eta = if (totalKnown && progress.speedBytesPerSec > 0 && progress.remainingTimeMillis > 0) {
+            context.getString(
+                R.string.turbo_notification_eta,
+                FormatUtils.formatEta(progress.remainingTimeMillis / 1000)
+            )
+        } else {
+            null
+        }
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(
                 android.R.drawable.stat_sys_download
             )
-            .setContentTitle(
-                "در حال دانلود"
-            )
-            .setContentText(
-                "پیشرفت: $progress%"
-            )
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSubText(eta)
             .setProgress(
                 100,
-                progress,
-                false
+                percent,
+                !totalKnown
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -112,12 +154,27 @@ internal object NotificationHelper {
      * Notification of a paused download with **Resume** and **Cancel** actions (Cancel enabled
      * in 1.6.0). Also shown for downloads that were RUNNING when the process was killed: the
      * manager marks them PAUSED on start-up so this Resume button is available.
+     *
+     * Since 1.6.0 the text shows percent, saved size and **total file size**, without speed:
+     * `45% • 120.5 MB / 1.20 GB` (`turbo_notification_paused_text`), or only the saved size when
+     * the total is unknown (`turbo_notification_paused_text_unknown_total`).
      */
     fun createPaused(
         context: Context,
         id: DownloadId,
-        progress: Float
+        progress: DownloadProgress
     ): Notification {
+        val downloaded = FormatUtils.formatBytes(progress.downloadBytes.coerceAtLeast(0))
+        val text = if (progress.totalBytes > 0) {
+            context.getString(
+                R.string.turbo_notification_paused_text,
+                progress.percent.coerceIn(0, 100),
+                downloaded,
+                FormatUtils.formatBytes(progress.totalBytes)
+            )
+        } else {
+            context.getString(R.string.turbo_notification_paused_text_unknown_total, downloaded)
+        }
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(
                 android.R.drawable.ic_media_play
@@ -125,9 +182,7 @@ internal object NotificationHelper {
             .setContentTitle(
                 "دانلود متوقف شد"
             )
-            .setContentText(
-                "$progress%"
-            )
+            .setContentText(text)
             .setOngoing(true)
             .addAction(resumeAction(context, id))
             .setPriority(NotificationCompat.PRIORITY_LOW)
