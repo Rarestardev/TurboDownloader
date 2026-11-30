@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Notification texts of TurboDownloader (since 1.6.0).
+    The host app can override any of these by declaring a string with the same name
+    in its own res/values*/strings.xml (resource merging gives the app priority).
+-->
+<resources>
+    <!-- Action button: pause a running download -->
+    <string name="turbo_notification_action_pause">توقف</string>
+    <!-- Action button: resume a paused or failed download from where it stopped -->
+    <string name="turbo_notification_action_resume">ادامه</string>
+    <!-- Action button: cancel the download and delete its partial files -->
+    <string name="turbo_notification_action_cancel">لغو</string>
+    <!-- Body of the failed notification -->
+    <string name="turbo_notification_failed_text">برای ادامه از همان نقطه، «ادامه» را بزنید</string>
+</resources>

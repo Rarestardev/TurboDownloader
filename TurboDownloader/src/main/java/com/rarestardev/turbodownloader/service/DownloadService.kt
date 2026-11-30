@@ -35,7 +35,7 @@ internal class DownloadService : Service() {
             DownloadDatabase::class.java,
             "chunk_downloads.db"
         )
-            .addMigrations(DownloadDatabase.MIGRATION_2_3)
+            .addMigrations(*DownloadDatabase.ALL_MIGRATIONS) // v2->v3->v4, see DownloadDatabase
             .build()
 
         manager =
@@ -116,7 +116,8 @@ internal class DownloadService : Service() {
                             nm.notify(
                                 notificationId(id),
                                 NotificationHelper.createFailed(
-                                    this@DownloadService
+                                    this@DownloadService,
+                                    id
                                 )
                             )
                         }
@@ -164,6 +165,8 @@ internal class DownloadService : Service() {
                 }
             }
 
+            // Also used by the failed notification: resume works from PAUSED and FAILED and
+            // continues from the saved chunks.
             NotificationHelper.ACTION_RESUME -> {
                 intent.getStringExtra("DOWNLOAD_ID")?.let {
                     manager.resume(DownloadId(it))

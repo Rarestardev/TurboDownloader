@@ -21,6 +21,9 @@ TurboDownloader supports resumable downloads, foreground service, download notif
 - ⚡ Kotlin First
 - 🧩 Easy Builder API
 - 🕒 One-time download windows, turned on or off at runtime
+- 🔁 Failed downloads resume from where they stopped (`Range` + `If-Range`), never from zero
+- ⏳ Automatic retries with exponential backoff and jitter
+- 🛟 Downloads interrupted by a killed process come back as paused, ready to resume
 - 🎯 Lightweight & easy to integrate
 
 ---
@@ -47,8 +50,18 @@ Add dependency:
 
 ```kotlin
 dependencies {
-	 implementation("com.github.RareStarDev:TurboDownloader:1.4.0")
+	 implementation("com.github.RareStarDev:TurboDownloader:1.6.0")
 }
+```
+
+With a version catalog (`gradle/libs.versions.toml`), only the version entry changes when you upgrade:
+
+```toml
+[versions]
+turbodownloader = "1.6.0"
+
+[libraries]
+turbodownloader = { module = "com.github.RareStarDev:TurboDownloader", version.ref = "turbodownloader" }
 ```
 
 ---
@@ -123,6 +136,7 @@ lifecycleScope.launch {
 | setPermissionChecked(true) | Automatically request notification permission |
 | setShowFormatter(true) | Enable speed & ETA formatter |
 | enableSchedule(true) | Optional. Sets the initial value of `scheduleEnabled` only. Omit it to keep the last saved choice and change scheduling later on the instance. |
+| setRetryPolicy(policy) | Optional (1.6.0+). Automatic retries with exponential backoff. See [Retries and resuming](#retries-and-resuming). |
 
 ---
 
@@ -204,6 +218,80 @@ The library manifest already declares `SCHEDULE_EXACT_ALARM` and `RECEIVE_BOOT_C
 
 ---
 
+## Retries and resuming
+
+Since 1.6.0 a download never starts again from zero because of an error.
+
+**Where progress is kept.** Each download has one private temp folder, `filesDir/{downloadId}_tmp`, with one `chunk_{index}.part` file per chunk, plus one row per chunk in Room. On every start the real `.part` length is used, and the next request asks only for the missing bytes with `Range: bytes={start + downloaded}-{end}`.
+
+**When partial data is deleted.** Only in two cases:
+
+- after `cancel(id)` (the row, the chunk rows and the temp folder are removed), or
+- after the chunks were merged successfully into the final file.
+
+A retry, a pause, a schedule end, a killed process and the `Failed` state all keep the `.part` files and chunk rows.
+
+**Automatic retries.** A failing transfer is retried with exponential backoff, cap and jitter. Every retry resumes from the saved bytes:
+
+```kotlin
+val downloader = TurboDownloader.Builder(context)
+    .setRetryPolicy(
+        RetryPolicy(
+            maxAttempts = 5,            // including the first attempt
+            initialDelayMillis = 2_000, // wait before the 1st retry
+            maxDelayMillis = 60_000,    // cap for one wait
+            multiplier = 2.0,           // 2s, 4s, 8s, 16s ...
+            jitterRatio = 0.2           // ±20% randomness
+        )
+    )
+    .build()
+```
+
+The values above are the defaults, so `setRetryPolicy` is optional. `RetryPolicy.NONE` disables automatic retries. A pause or schedule end during a backoff wait is applied at once. The download manager is shared by the whole process, so the last built `TurboDownloader` defines the policy.
+
+**After the last attempt** the download becomes `Failed` and keeps its data. `resume(id)`, or the **Resume** button of the failed notification, continues from the saved bytes.
+
+**Server checks (`206`, `ETag`, `If-Range`).**
+
+- The `ETag` and `Last-Modified` of the file are saved when the download is created (HEAD request), or from the first successful response when the HEAD had none. Resumed requests send `If-Range` with the strong ETag, or with `Last-Modified` when the ETag is weak or missing.
+- `206 Partial Content` starting at the requested byte: the bytes are appended to the chunk.
+- `200 OK` for the first chunk (starts at byte 0): the server ignored the range, so only that chunk's `.part` file is truncated and downloaded again from its start. Progress is corrected accordingly.
+- `200 OK` for any other chunk: the download fails with `RangeNotSupportedException`. The full body starts at byte 0 and cannot be mapped to that chunk, so nothing wrong is written. Use `setThread(1)` for such servers.
+- `200 OK` with a different `ETag`/`Last-Modified`, or `416`: the file changed on the server. The download fails with `RemoteFileChangedException`, because old and new bytes must not be mixed. Cancel it and start it again.
+- `408`, `429` and `5xx` are retried. Other `4xx` codes fail at once.
+- A chunk is marked complete only when exactly its length is on disk. A connection that closes early is resumed by the next retry.
+
+`RangeNotSupportedException` and `RemoteFileChangedException` extend `NonRetryableDownloadException` (an `IOException`) and are available in `DownloadState.Failed.error`.
+
+**Process killed.** When the app process dies during a download (swiped away, out of memory, crash), the Room row would stay `RUNNING`. When the download manager starts again it marks such rows `PAUSED`, as a manual pause, and publishes `DownloadState.Paused`. Your UI, and the paused notification while the service runs, then shows **Resume**. These downloads do not restart on their own, not even when a schedule window opens. Resume continues from the saved bytes.
+
+---
+
+## Notifications
+
+The library posts its own notifications. The host app needs no notification code.
+
+| State | Actions |
+|-------|---------|
+| Running | Pause, Cancel |
+| Paused | Resume, Cancel |
+| Failed | Resume, Cancel |
+| Completed | none |
+
+- **Resume** continues from the saved bytes, from both `Paused` and `Failed`.
+- **Cancel** stops the transfer and deletes its row, chunk rows and temp folder, then removes the notification.
+
+The button labels are string resources. Override any of them in your app's `res/values*/strings.xml`:
+
+```xml
+<string name="turbo_notification_action_pause">Pause</string>
+<string name="turbo_notification_action_resume">Resume</string>
+<string name="turbo_notification_action_cancel">Cancel</string>
+<string name="turbo_notification_failed_text">Tap Resume to continue where it stopped</string>
+```
+
+---
+
 ## Download States
 
 - Queued
@@ -212,6 +300,35 @@ The library manifest already declares `SCHEDULE_EXACT_ALARM` and `RECEIVE_BOOT_C
 - Completed
 - Failed
 - Cancelled
+
+---
+
+## Changelog
+
+### 1.6.0
+
+**Fixed**
+
+- A failed download no longer starts again from zero. The "full restart" retry that deleted the chunks and reset progress was removed. Every retry and resume continues from Room, the `.part` files and an HTTP `Range` request.
+- One temp folder path, `filesDir/{downloadId}_tmp`, is now used everywhere. Before, cancel, release, failure cleanup and `removeDownloadFile` deleted the wrong folders (`filesDir/chunks_{id}`, `cacheDir/{id}_tmp`), so real temp data leaked, and failure cleanup could remove the wrong data.
+- `.part` files and chunk rows are deleted only after a cancel or a successful merge. Merging no longer deletes a part before the whole file is written.
+- A chunk is completed only when its full length is on disk. A short body is resumed instead of being accepted.
+- Cancel waits for the transfer to stop and frees its concurrency slot.
+- Coroutine cancellation is no longer counted as a download failure.
+
+**Added**
+
+- `206` check on resumed requests, `ETag`/`Last-Modified` storage and an `If-Range` header. See [Retries and resuming](#retries-and-resuming).
+- `RetryPolicy` with exponential backoff, cap and jitter, set with `Builder.setRetryPolicy(...)`. Default: 5 attempts, 2s → 60s, ±20%.
+- `RangeNotSupportedException` and `RemoteFileChangedException` (both `NonRetryableDownloadException`).
+- Recovery after process death: downloads left `RUNNING` become `PAUSED`, ready to resume.
+- Notifications: Cancel on running and paused downloads, and Resume and Cancel on failed downloads. Labels are string resources.
+
+**Migration notes**
+
+- Room database `chunk_downloads.db` goes from version 3 to 4 with `MIGRATION_3_4`, which adds the nullable `etag` and `lastModified` columns to `downloads`. Existing downloads are kept. No destructive fallback is used. Both internal database builders register `DownloadDatabase.ALL_MIGRATIONS`.
+- No API was removed. `Builder.setRetryPolicy` is optional. Host apps only change the dependency version, for example `turbodownloader = "1.6.0"` in `gradle/libs.versions.toml`.
+- Behavior changes: automatic retries default to 5 attempts (was 3) and resume instead of restarting. A download that was running when the process was killed comes back paused and is not restarted by a schedule window.
 
 ---
 
