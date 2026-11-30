@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Notification texts of TurboDownloader (since 1.6.0).
+    The host app can override any of these by declaring a string with the same name
+    in its own res/values*/strings.xml (resource merging gives the app priority).
+-->
+<resources>
+    <!-- Action button: pause a running download -->
+    <string name="turbo_notification_action_pause">توقف</string>
+    <!-- Action button: resume a paused or failed download from where it stopped -->
+    <string name="turbo_notification_action_resume">ادامه</string>
+    <!-- Action button: cancel the download and delete its partial files -->
+    <string name="turbo_notification_action_cancel">لغو</string>
+    <!-- Body of the failed notification -->
+    <string name="turbo_notification_failed_text">برای ادامه از همان نقطه، «ادامه» را بزنید</string>
+
+    <!-- Progress texts (since 1.6.0). Sizes and speed are pre-formatted, e.g. "120.5 MB", "2.3 MB/s". -->
+    <!-- Running title with percent, e.g. "در حال دانلود 45%" -->
+    <string name="turbo_notification_running_title">در حال دانلود %1$d%%</string>
+    <!-- Running title when the total size is unknown -->
+    <string name="turbo_notification_running_title_unknown_total">در حال دانلود</string>
+    <!-- downloaded / total • speed, e.g. "120.5 MB / 1.20 GB • 2.3 MB/s" -->
+    <string name="turbo_notification_running_text">%1$s / %2$s • %3$s</string>
+    <!-- downloaded • speed, when the total size is unknown -->
+    <string name="turbo_notification_running_text_unknown_total">%1$s • %2$s</string>
+    <!-- Remaining time, e.g. "3m 10s مانده" -->
+    <string name="turbo_notification_eta">%1$s مانده</string>
+    <!-- Paused: percent • downloaded / total, e.g. "45% • 120.5 MB / 1.20 GB" -->
+    <string name="turbo_notification_paused_text">%1$d%% • %2$s / %3$s</string>
+    <!-- Paused when the total size is unknown: downloaded size -->
+    <string name="turbo_notification_paused_text_unknown_total">%1$s</string>
+</resources>

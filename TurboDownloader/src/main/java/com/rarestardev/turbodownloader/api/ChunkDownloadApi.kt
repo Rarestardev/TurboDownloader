@@ -32,7 +32,7 @@ object ChunkDownloadApi {
                     DownloadDatabase::class.java,
                     "chunk_downloads.db"
                 )
-                    .addMigrations(DownloadDatabase.MIGRATION_2_3)
+                    .addMigrations(*DownloadDatabase.ALL_MIGRATIONS) // v2->v3->v4, see DownloadDatabase
                     .build()
 
             val scope =
