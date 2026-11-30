@@ -42,8 +42,10 @@ publishing {
                 )
             }
             groupId = "com.github.RareStarDev"
-            artifactId = "TurboDownloader"
-            version = "1.6.0" // keep in sync with the git tag used by JitPack
+            // Must match include(":turbodownloader") so JitPack publishes one
+            // coordinate, not both TurboDownloader and turbodownloader.
+            artifactId = "turbodownloader"
+            version = "1.6.2" // keep in sync with the git tag used by JitPack
         }
     }
 }
