@@ -16,13 +16,8 @@ import com.rarestardev.turbodownloader.model.DownloadSchedule
 import com.rarestardev.turbodownloader.model.ScheduleSignalRecord
 import com.rarestardev.turbodownloader.state.DownloadId
 import com.rarestardev.turbodownloader.utils.FormatUtils
+import com.rarestardev.turbodownloader.utils.NetworkMonitor
 import com.rarestardev.turbodownloader.utils.TurboConstants
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import java.net.InetSocketAddress
-import java.net.Socket
-import kotlin.time.Duration.Companion.milliseconds
 
 class TurboDownloader private constructor(
     private val context: Context,
@@ -43,6 +38,7 @@ class TurboDownloader private constructor(
     private var notificationListener: DownloadNotificationListener? = null
     private var connectionListener: NetworkConnectionListener? = null
     private val torrentManager = TorrentManager(context)
+    private val networkMonitor by lazy { NetworkMonitor(context) }
 
     private val scheduler by lazy {
         DownloadScheduler(context)
@@ -65,6 +61,23 @@ class TurboDownloader private constructor(
      */
     internal fun getTorrentManager() = torrentManager
 
+    /**
+     * Starts a download now (or holds it as QUEUED when a schedule window is closed).
+     *
+     * Before enqueueing it checks the default network with `ConnectivityManager` (see
+     * [isNetworkAvailable]); there is no ping to an outside host any more. When no usable
+     * network exists it waits for one with a `NetworkCallback`, up to 4 × 5 s:
+     * - [NetworkConnectionListener.onRetry] is called before every wait,
+     * - the download is enqueued the moment a network appears
+     *   ([NetworkConnectionListener.onInternetAvailable]),
+     * - after the last wait [NetworkConnectionListener.onInternetFailed] is called, an error is
+     *   logged and **null** is returned: nothing was saved, so the caller must show the reason.
+     *
+     * A connected network that Android could not validate (captive-portal check blocked, as on
+     * some Iranian ISPs) counts as connected; the transfer itself retries real failures.
+     *
+     * @return the new download id, or null when no network appeared in time.
+     */
     suspend fun startDownload(
         url: String,
         fileName: String? = null
@@ -72,11 +85,17 @@ class TurboDownloader private constructor(
         val ext = extractExtension(url)
         val finalName = fileName ?: "file_${System.currentTimeMillis()}.$ext"
 
-        val maxRetries = 5
-        val delayMs = 5000L
+        val maxAttempts = NETWORK_WAIT_ATTEMPTS
+        val waitMs = NETWORK_WAIT_STEP_MILLIS
 
-        for (attempt in 1..maxRetries) {
-            if (isInternetAvailable()) {
+        var attempt = 1
+        while (true) {
+            val available = if (attempt == 1) {
+                networkMonitor.isNetworkAvailable()
+            } else {
+                networkMonitor.awaitNetwork(waitMs)
+            }
+            if (available) {
                 connectionListener?.onInternetAvailable()
                 val request = DownloadRequest(
                     uri = url,
@@ -88,23 +107,21 @@ class TurboDownloader private constructor(
             }
             Log.w(
                 TurboConstants.TURBO_DOWNLOADER_LOG,
-                "No internet (attempt $attempt/$maxRetries)"
+                "No network (attempt $attempt/$maxAttempts)"
             )
 
-            if (attempt == maxRetries) {
+            if (attempt == maxAttempts) {
                 Log.e(
                     TurboConstants.TURBO_DOWNLOADER_LOG,
-                    "Download failed: no internet after $maxRetries"
+                    "Download not started: no network after $maxAttempts checks: $url"
                 )
                 connectionListener?.onInternetFailed()
                 return null
             }
 
-            connectionListener?.onRetry(attempt, maxRetries, delayMs)
-
-            delay(delayMs.milliseconds)
+            connectionListener?.onRetry(attempt, maxAttempts, waitMs)
+            attempt++
         }
-        return null
     }
 
     /**
@@ -299,16 +316,12 @@ class TurboDownloader private constructor(
         }
     }
 
-    private suspend fun isInternetAvailable(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val socket = Socket()
-            socket.connect(InetSocketAddress("8.8.8.8", 53), 3000)
-            socket.close()
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
+    /**
+     * True when the default network has `NET_CAPABILITY_INTERNET` (and is not suspended).
+     * `NET_CAPABILITY_VALIDATED` is not required, see [startDownload]. Reads
+     * `ConnectivityManager` only, no network I/O, so it is cheap and safe on the main thread.
+     */
+    fun isNetworkAvailable(): Boolean = networkMonitor.isNetworkAvailable()
 
     fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -321,6 +334,14 @@ class TurboDownloader private constructor(
                 .from(context)
                 .areNotificationsEnabled()
         }
+    }
+
+    private companion object {
+        /** Network checks made by [startDownload] before it gives up. */
+        const val NETWORK_WAIT_ATTEMPTS = 5
+
+        /** Longest wait for a network between two checks of [startDownload]. */
+        const val NETWORK_WAIT_STEP_MILLIS = 5_000L
     }
 
     class Builder(private val context: Context) {
