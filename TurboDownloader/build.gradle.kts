@@ -46,6 +46,14 @@ publishing {
             // coordinate, not both TurboDownloader and turbodownloader.
             artifactId = "turbodownloader"
             version = "1.6.2" // keep in sync with the git tag used by JitPack
+            pom {
+                licenses {
+                    license {
+                        name.set("The Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                    }
+                }
+            }
         }
     }
 }
