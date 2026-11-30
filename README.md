@@ -339,6 +339,7 @@ Keep the same placeholders: `%1$d` is the percent, and the `%s` values are alrea
 - Coroutine cancellation is no longer counted as a download failure.
 - A failed HEAD request (no route, DNS, TLS, cleartext blocked by the network security policy, a server that rejects HEAD) no longer crashes the host app from `startDownload`, and no longer throws from `addToQueues`. The download is saved with an unknown size, and the size, `ETag` and `Last-Modified` are looked up again when the transfer starts, inside the normal retry loop. If that keeps failing the download ends as `FAILED` with a Resume button. A malformed URL fails at once without retries.
 - The chunk count is never larger than the file size, so a tiny file no longer gets empty chunks.
+- `startDownload` no longer opens a TCP connection to `8.8.8.8:53` to test the connection. That host can be filtered, and then a start waited about 25 s and silently gave up while the device was online. It now reads the default network from `ConnectivityManager`: `NET_CAPABILITY_INTERNET` (and not suspended) is enough. `NET_CAPABILITY_VALIDATED` is not required, because Android validates through Google's captive-portal check, which is blocked on some networks (for example several Iranian ISPs), so a working connection can stay unvalidated. Without a network, `startDownload` waits for one with a `NetworkCallback` (up to 4 × 5 s, `onRetry` before each wait) and starts the moment it appears; otherwise it calls `onInternetFailed()` and returns `null`.
 
 **Added**
 
@@ -348,6 +349,7 @@ Keep the same placeholders: `%1$d` is the percent, and the `%s` values are alrea
 - Recovery after process death: downloads left `RUNNING` become `PAUSED`, ready to resume.
 - Notifications: Cancel on running and paused downloads, and Resume and Cancel on failed downloads. Labels are string resources.
 - Running notification shows downloaded size / total size • speed (plus time left). Paused shows percent • downloaded / total. Unknown total sizes are handled. Updates are limited to about one per second.
+- `TurboDownloader.isNetworkAvailable()`: the same `ConnectivityManager` check, for host apps. The library manifest now declares `ACCESS_NETWORK_STATE` (a normal permission, granted at install).
 - `FormatUtils.formatBytes`, `formatBytesPerSecond` and `formatProgressBytes`, and a smoothed `SpeedCalculator` (EMA) behind `DownloadProgress.speedBytesPerSec` and `remainingTimeMillis`.
 
 **Migration notes**
