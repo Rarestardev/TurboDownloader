@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
-    <style name="Theme.MDMTurbo" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.MDMTurbo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/turbo_background</item>
+        <item name="android:navigationBarColor">@color/turbo_background</item>
+        <item name="android:windowBackground">@color/turbo_background</item>
+        <item name="android:colorBackground">@color/turbo_background</item>
+    </style>
 </resources>

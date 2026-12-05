@@ -29,6 +29,23 @@ TurboDownloader supports resumable downloads, foreground service, download notif
 
 ---
 
+## Screenshots
+
+The sample app (`:app`) is a dark Material 3 download manager. The images below were captured on a running Android emulator (`sdk_gphone16k_x86_64`, 1080×2424) with real transfers, not assembled in an image editor.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screenshots/01-empty.png" width="220" alt="Empty download list in the dark theme"><br/><sub>Empty list</sub></td>
+    <td align="center" width="33%"><img src="docs/screenshots/02-add-download.png" width="220" alt="Add download sheet with URL, file name, and start or queue actions"><br/><sub>Add a download</sub></td>
+    <td align="center" width="33%"><img src="docs/screenshots/03-active.png" width="220" alt="Active downloads with progress, speed, and pause or cancel actions"><br/><sub>Active downloads</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/04-completed.png" width="220" alt="Completed download with open and delete actions"><br/><sub>Completed</sub></td>
+    <td align="center"><img src="docs/screenshots/05-schedule.png" width="220" alt="Download schedule screen with exact-alarm permission"><br/><sub>Schedule</sub></td>
+    <td align="center"><img src="docs/screenshots/06-schedule-permissions.png" width="220" alt="Schedule window, battery optimization helpers, and presets"><br/><sub>Schedule permissions</sub></td>
+  </tr>
+</table>
+
 ## Installation
 
 ### Step 1
@@ -341,6 +358,10 @@ Keep the same placeholders: `%1$d` is the percent, and the `%s` values are alrea
 ### Unreleased
 
 - The project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+
+**Sample app**
+
+- The `:app` sample is now a dark Material 3 download manager: filter chips (All / Active / Queued / Completed / Failed), download cards with size, speed, and ETA, an add-URL sheet (start now or queue), a settings sheet for max concurrent downloads and notification permission, and the existing schedule screen plus battery-optimization helpers. Screenshots: [docs/screenshots](docs/screenshots).
 
 **Scheduled downloads**
 
