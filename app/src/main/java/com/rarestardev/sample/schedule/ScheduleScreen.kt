@@ -141,6 +141,19 @@ fun ScheduleRoute(
             } catch (_: ActivityNotFoundException) {
                 // The page already explains the missing permission.
             }
+        },
+        ignoringBatteryOptimizations = remember(resumeTick, revision) {
+            downloader.isIgnoringBatteryOptimizations()
+        },
+        onOpenAppSettings = {
+            try {
+                context.startActivity(downloader.appDetailsSettingsIntent())
+            } catch (_: ActivityNotFoundException) { }
+        },
+        onOpenBatteryList = {
+            try {
+                context.startActivity(downloader.batteryOptimizationListIntent())
+            } catch (_: ActivityNotFoundException) { }
         }
     )
 }
@@ -165,7 +178,10 @@ private fun ScheduleScreen(
     onSave: (Long, Long) -> Unit,
     onClear: () -> Unit,
     onQueueSamples: () -> Unit,
-    onRequestExactAlarm: () -> Unit
+    onRequestExactAlarm: () -> Unit,
+    ignoringBatteryOptimizations: Boolean,
+    onOpenAppSettings: () -> Unit,
+    onOpenBatteryList: () -> Unit
 ) {
     val initialStart = saved?.startAtMillis ?: (now + 5 * 60_000L)
     val initialEnd = saved?.endAtMillis ?: (initialStart + 60 * 60_000L)
@@ -223,6 +239,11 @@ private fun ScheduleScreen(
                 required = exactAlarmRequired,
                 granted = exactAlarmGranted,
                 onRequest = onRequestExactAlarm
+            )
+            BatteryRestrictionsCard(
+                ignoring = ignoringBatteryOptimizations,
+                onOpenAppSettings = onOpenAppSettings,
+                onOpenBatteryList = onOpenBatteryList
             )
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -440,6 +461,30 @@ private fun ExactAlarmCard(required: Boolean, granted: Boolean, onRequest: () ->
     }
 }
 
+@Composable
+private fun BatteryRestrictionsCard(
+    ignoring: Boolean,
+    onOpenAppSettings: () -> Unit,
+    onOpenBatteryList: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.schedule_battery_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(
+                    if (ignoring) R.string.schedule_battery_ignored
+                    else R.string.schedule_battery_needed
+                )
+            )
+            OutlinedButton(onClick = onOpenAppSettings, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.schedule_battery_app_settings))
+            }
+            OutlinedButton(onClick = onOpenBatteryList, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.schedule_battery_list))
+            }
+        }
+    }
+}
 @Composable
 private fun TimeRow(label: String, value: String, onDate: () -> Unit, onTime: () -> Unit) {
     Text(label, style = MaterialTheme.typography.labelLarge)
