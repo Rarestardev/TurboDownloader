@@ -24,6 +24,7 @@ import com.rarestardev.turbodownloader.storage.DownloadDao
 import com.rarestardev.turbodownloader.storage.DownloadEntity
 import com.rarestardev.turbodownloader.storage.DownloadScheduleStorage
 import com.rarestardev.turbodownloader.utils.DownloadTempFiles
+import com.rarestardev.turbodownloader.utils.NetworkMonitor
 import com.rarestardev.turbodownloader.utils.SpeedCalculator
 import com.rarestardev.turbodownloader.utils.TurboConstants
 import kotlinx.coroutines.CancellationException
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -46,6 +48,7 @@ class DownloadManager(
     private val context: Context
 ) {
     private val downloader = ChunkDownloader(dao, context)
+    private val networkMonitor by lazy { NetworkMonitor(context) }
     private val _state = MutableStateFlow<Map<DownloadId, DownloadState>>(emptyMap())
     val state = _state.asStateFlow()
     private val jobs = mutableMapOf<String, Job>()
@@ -114,12 +117,16 @@ class DownloadManager(
      * Process-death recovery, started once when the manager is created (since 1.6.0).
      *
      * A row can only be RUNNING in Room while a job of this process transfers it. When the
-     * process was killed (swipe from recents, OOM, crash, force-stop) such rows stay RUNNING
-     * although nothing downloads them. Here they are moved to PAUSED with
-     * [PauseReason.MANUAL] and a [DownloadState.Paused] is published, so the host UI and the
-     * paused notification (when the service is running) show **Resume**. They are not restarted
-     * automatically, not even by a schedule window; the user resumes them, and the transfer
-     * continues from the saved chunks.
+     * process was killed (swipe from recents, OOM, crash, force-stop, or an Android 15+
+     * dataSync timeout) such rows stay RUNNING although nothing downloads them. Here they
+     * are moved to PAUSED and a [DownloadState.Paused] is published.
+     *
+     * If scheduling is enabled and a window is still open, the pause reason is
+     * [PauseReason.SCHEDULE] so the next schedule-start (boot alarm, a short-delayed
+     * start, or [TurboDownloader.reconcileSchedule]) resumes them. Otherwise the reason is
+     * [PauseReason.MANUAL]: the host UI and the paused notification show **Resume**, and
+     * they are not restarted automatically. In both cases the transfer continues from the
+     * saved chunks.
      *
      * Every path that starts a transfer joins this job first, so recovery can never overwrite
      * a transfer that was started right after launch.
@@ -134,10 +141,20 @@ class DownloadManager(
             val stale = dao.getAllDownloadsOnce().filter { it.status == DownloadStatus.RUNNING }
             stale.forEach { entity ->
                 val id = DownloadId(entity.id)
+                val reason = InterruptedDownloadPolicy.pauseReasonForRecovery(
+                    scheduleStorage.isSchedulingEnabled(),
+                    scheduleStorage.get(),
+                    System.currentTimeMillis()
+                )
+                if (reason == PauseReason.SCHEDULE) {
+                    synchronized(schedulerLock) {
+                        schedulePausedIds.add(id)
+                    }
+                }
                 dao.updateStatusAndPauseReason(
                     entity.id,
                     DownloadStatus.PAUSED.name,
-                    PauseReason.MANUAL.name
+                    reason.name
                 )
                 update(
                     id,
@@ -480,6 +497,84 @@ class DownloadManager(
         )
     }
 
+    /**
+     * Called from [com.rarestardev.turbodownloader.service.DownloadService.onTimeout]
+     * when Android 15+ ends the dataSync foreground-service quota. Active transfers
+     * are paused and persisted immediately so a following stopSelf cannot leave
+     * RUNNING rows behind. They are resumable: mid-window as [PauseReason.SCHEDULE],
+     * otherwise as [PauseReason.MANUAL]. This method does not start new work.
+     */
+    internal fun onForegroundServiceTimeout() {
+        val reason = InterruptedDownloadPolicy.pauseReasonForRecovery(
+            scheduleStorage.isSchedulingEnabled(),
+            scheduleStorage.get(),
+            System.currentTimeMillis()
+        )
+        val runningIds = synchronized(jobs) {
+            jobs.filterValues { it.isActive }.keys.toList()
+        }
+        synchronized(schedulerLock) {
+            runningIds.forEach { raw ->
+                val id = DownloadId(raw)
+                if (id in manualPausedIds) return@forEach
+                if (reason == PauseReason.SCHEDULE) {
+                    schedulePausedIds.add(id)
+                } else {
+                    manualPausedIds.add(id)
+                }
+            }
+        }
+        runBlocking {
+            withContext(Dispatchers.IO) {
+                val rows = if (runningIds.isNotEmpty()) {
+                    dao.getAllDownloadsOnce().filter { it.id in runningIds.toSet() }
+                } else {
+                    dao.getAllDownloadsOnce().filter { it.status == DownloadStatus.RUNNING }
+                }
+                rows.forEach { entity ->
+                    if (entity.status != DownloadStatus.RUNNING) return@forEach
+                    val id = DownloadId(entity.id)
+                    val stored = if (id in manualPausedIds) PauseReason.MANUAL else reason
+                    if (stored == PauseReason.SCHEDULE) {
+                        synchronized(schedulerLock) { schedulePausedIds.add(id) }
+                    }
+                    dao.updateStatusAndPauseReason(
+                        entity.id,
+                        DownloadStatus.PAUSED.name,
+                        stored.name
+                    )
+                    update(
+                        id,
+                        DownloadState.Paused(
+                            id,
+                            DownloadProgress(
+                                totalBytes = entity.totalBytes,
+                                downloadBytes = downloadedBytes(id),
+                                status = DownloadStatus.PAUSED
+                            )
+                        )
+                    )
+                }
+            }
+        }
+        Log.w(
+            TurboConstants.TURBO_DOWNLOADER_LOG,
+            "Paused transfers after a foreground-service timeout; reason="
+        )
+    }
+
+    private suspend fun waitForNetworkLikeStartDownload(): Boolean {
+        return networkMonitor.waitUntilAvailable(
+            TurboDownloader.NETWORK_WAIT_ATTEMPTS,
+            TurboDownloader.NETWORK_WAIT_STEP_MILLIS
+        ) { attempt, maxAttempts, stepMillis ->
+            Log.w(
+                TurboConstants.TURBO_DOWNLOADER_LOG,
+                "Scheduled start: no network (attempt $attempt/$maxAttempts), waiting ${stepMillis}ms"
+            )
+        }
+    }
+
     fun onScheduleStart(releaseHeldQueue: Boolean = false) =
         openWindow(forced = false, releaseHeldQueue = releaseHeldQueue)
 
@@ -493,6 +588,23 @@ class DownloadManager(
 
         scope.launch(Dispatchers.IO) {
             recoveryJob.join() // never auto-start a row that recovery is about to mark PAUSED
+            if (!forced) {
+                val connected = waitForNetworkLikeStartDownload()
+                if (!connected) {
+                    Log.e(
+                        TurboConstants.TURBO_DOWNLOADER_LOG,
+                        "Scheduled start skipped: no network after ${TurboDownloader.NETWORK_WAIT_ATTEMPTS} checks"
+                    )
+                    return@launch
+                }
+                if (!canStartNow()) {
+                    Log.i(
+                        TurboConstants.TURBO_DOWNLOADER_LOG,
+                        "Scheduled start skipped: window ended while waiting for a network"
+                    )
+                    return@launch
+                }
+            }
             val downloads = dao.getAllDownloadsOnce()
             if (releaseHeldQueue) {
                 val cohort = downloads.filter { entity ->

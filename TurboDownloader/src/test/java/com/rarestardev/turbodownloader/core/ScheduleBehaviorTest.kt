@@ -273,6 +273,83 @@ class ScheduleBehaviorTest {
         assertFalse(ScheduleGate.allowsDownload(true, stored, now))
     }
 
+    @Test
+    fun restoreNow_insideWindow_dispatchesStartImmediately_andKeepsEndAlarm() {
+        val now = 1_000_000L
+        val store = MemoryScheduleStore()
+        val alarms = mutableListOf<PlannedAlarm>()
+        val dispatched = mutableListOf<ScheduleSignal>()
+        val schedule = DownloadSchedule(now - 1_000, now + 30_000)
+        store.save(schedule)
+
+        engine(store, alarms, dispatched, now, AlarmDelivery.EXACT).restoreNow()
+
+        assertEquals(
+            listOf(schedule.endAtMillis to ScheduleSignal.END),
+            alarms.map { it.triggerAtMillis to it.signal }
+        )
+        assertEquals(listOf(ScheduleSignal.START), dispatched)
+        assertEquals(schedule, store.get())
+        assertTrue(store.isSchedulingEnabled())
+    }
+
+    @Test
+    fun restore_expiredWindow_clearsWindow_keepsEnabled_andDoesNotStart() {
+        val now = 1_000_000L
+        val store = MemoryScheduleStore()
+        val alarms = mutableListOf<PlannedAlarm>()
+        val dispatched = mutableListOf<ScheduleSignal>()
+        store.save(DownloadSchedule(now - 20_000, now - 1_000))
+        store.setFinishAfterScheduledQueue(true)
+
+        engine(store, alarms, dispatched, now, AlarmDelivery.EXACT).restoreAfterBoot()
+
+        assertTrue(alarms.isEmpty())
+        assertTrue(dispatched.isEmpty())
+        assertNull(store.get())
+        assertTrue(store.isSchedulingEnabled())
+        assertTrue(store.isFinishAfterScheduledQueue())
+        assertTrue(ScheduleGate.allowsDownload(true, store.get(), now))
+
+        store.save(DownloadSchedule(now - 20_000, now - 1_000))
+        dispatched.clear()
+        engine(store, alarms, dispatched, now, AlarmDelivery.EXACT).restoreNow()
+        assertEquals(listOf(ScheduleSignal.END), dispatched)
+        assertNull(store.get())
+        assertTrue(store.isSchedulingEnabled())
+        assertTrue(ScheduleGate.allowsDownload(true, store.get(), now))
+    }
+
+    @Test
+    fun planRestore_futureWindow_armsBothAlarms() {
+        val now = 1_000_000L
+        val schedule = DownloadSchedule(now + 5_000, now + 15_000)
+        val plan = SchedulePlanner.planRestore(schedule, now, AlarmDelivery.EXACT, dispatchStartImmediately = true)
+        assertEquals(
+            listOf(
+                schedule.startAtMillis to ScheduleSignal.START,
+                schedule.endAtMillis to ScheduleSignal.END
+            ),
+            plan.alarms.map { it.triggerAtMillis to it.signal }
+        )
+        assertNull(plan.dispatchImmediately)
+    }
+
+    @Test
+    fun pendingScheduleStart_survivesUntilConsumed_andClearsWithWindow() {
+        val store = PreferenceScheduleStore(MemoryPrefs())
+        store.save(DownloadSchedule(10, 20))
+        store.setPendingScheduleStart(true)
+        assertTrue(store.isPendingScheduleStart())
+        store.setPendingScheduleStart(false)
+        assertFalse(store.isPendingScheduleStart())
+        store.setPendingScheduleStart(true)
+        store.clearWindowKeepingEnabled()
+        assertFalse(store.isPendingScheduleStart())
+        assertTrue(store.isSchedulingEnabled())
+        assertNull(store.get())
+    }
+
     private fun engine(
         store: ScheduleStore,
         alarms: MutableList<PlannedAlarm>,
@@ -316,7 +393,17 @@ private class MemoryScheduleStore : ScheduleStore {
     override fun clear() {
         schedule = null
         enabled = false
+        pendingStart = false
     }
+    override fun clearWindowKeepingEnabled() {
+        schedule = null
+        pendingStart = false
+    }
+    private var pendingStart = false
+    override fun setPendingScheduleStart(pending: Boolean) {
+        pendingStart = pending
+    }
+    override fun isPendingScheduleStart(): Boolean = pendingStart
     override fun recordSignal(signal: ScheduleSignal, atMillis: Long) = Unit
     override fun lastSignal(): ScheduleSignalRecord? = null
 }

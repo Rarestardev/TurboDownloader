@@ -3,7 +3,11 @@ package com.rarestardev.turbodownloader.service
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.annotation.RequiresApi
 import android.util.Log
+import androidx.core.app.ServiceCompat
 import com.rarestardev.turbodownloader.core.DownloadManager
 import com.rarestardev.turbodownloader.state.DownloadId
 import com.rarestardev.turbodownloader.state.DownloadState
@@ -87,7 +91,7 @@ internal class DownloadService : Service() {
                             lastPostedRunning[id] = state
                             if (!foregroundStarted){
 
-                                startForeground(
+                                promoteToForeground(
                                     notificationId(id),
                                     NotificationHelper.create(
                                         this@DownloadService,
@@ -159,7 +163,7 @@ internal class DownloadService : Service() {
     ): Int {
 
         if (!foregroundStarted) {
-            startForeground(
+            promoteToForeground(
                 1,
                 NotificationHelper.createForeground(this)
             )
@@ -198,6 +202,41 @@ internal class DownloadService : Service() {
         }
 
         return START_STICKY
+    }
+
+    /**
+     * Android 15+ (dataSync / mediaProcessing) calls this when the 6-hour
+     * foreground-service quota is exhausted. Transfers are paused with a
+     * resumable reason, a notification is shown, and the service is stopped
+     * within a few seconds so the process is not killed with a
+     * RemoteServiceException.
+     */
+    @RequiresApi(35)
+    override fun onTimeout(startId: Int) {
+        onTimeout(startId, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    @RequiresApi(35)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(
+            TurboConstants.TURBO_DOWNLOADER_LOG,
+            "Foreground service timeout startId= fgsType="
+        )
+        if (::manager.isInitialized) {
+            manager.onForegroundServiceTimeout()
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        NotificationHelper.notifyTimeoutPaused(this)
+        stopSelf()
+    }
+
+    private fun promoteToForeground(id: Int, notification: android.app.Notification) {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, id, notification, type)
     }
 
     override fun onDestroy() {

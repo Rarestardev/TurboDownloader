@@ -1,13 +1,16 @@
 package com.rarestardev.turbodownloader.recevier
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.rarestardev.turbodownloader.model.ScheduleSignal
 import com.rarestardev.turbodownloader.service.DownloadManagerHolder
 import com.rarestardev.turbodownloader.service.DownloadService
+import com.rarestardev.turbodownloader.service.NotificationHelper
 import com.rarestardev.turbodownloader.storage.DownloadScheduleStorage
 import com.rarestardev.turbodownloader.utils.TurboConstants
 
@@ -25,7 +28,8 @@ class DownloadScheduleReceiver : BroadcastReceiver() {
         }
 
         val deliveredAt = System.currentTimeMillis()
-        DownloadScheduleStorage(context).recordSignal(signal, deliveredAt)
+        val storage = DownloadScheduleStorage(context)
+        storage.recordSignal(signal, deliveredAt)
         Log.i(
             TurboConstants.TURBO_DOWNLOADER_LOG,
             "Schedule alarm delivered: $signal at $deliveredAt"
@@ -36,22 +40,31 @@ class DownloadScheduleReceiver : BroadcastReceiver() {
             ScheduleSignal.END -> DownloadManagerHolder.manager?.onScheduleEnd()
         }
 
-        val serviceIntent = Intent(
-            context,
-            DownloadService::class.java
-        ).setAction(serviceAction)
+        val appContext = context.applicationContext
+        val serviceIntent = Intent(appContext, DownloadService::class.java)
+            .setAction(serviceAction)
 
         try {
-            ContextCompat.startForegroundService(
-                context,
-                serviceIntent
-            )
+            ContextCompat.startForegroundService(appContext, serviceIntent)
+            if (signal == ScheduleSignal.START) {
+                storage.setPendingScheduleStart(false)
+            }
         } catch (exception: Exception) {
+            val blocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                exception is ForegroundServiceStartNotAllowedException
             Log.e(
                 TurboConstants.TURBO_DOWNLOADER_LOG,
-                "Unable to start scheduled download service",
+                if (blocked) {
+                    "Cannot start the download service from the background without an exact alarm"
+                } else {
+                    "Unable to start scheduled download service"
+                },
                 exception
             )
+            if (signal == ScheduleSignal.START) {
+                storage.setPendingScheduleStart(true)
+                NotificationHelper.notifyScheduleStartBlocked(appContext)
+            }
         }
     }
 

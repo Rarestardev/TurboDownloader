@@ -69,26 +69,47 @@ internal object SchedulePlanner {
      * The start signal is delayed by [BOOT_GRACE_MILLIS] while a window is already open so the
      * process is not started directly from the boot broadcast. Opening the app reconciles immediately.
      */
+    /**
+     * Re-arms persisted alarms after boot, an app update, a time change, or
+     * [com.rarestardev.turbodownloader.core.TurboDownloader.reconcileSchedule].
+     *
+     * When the window is already open, [dispatchStartImmediately] is false on boot so the
+     * process is not started directly from `BOOT_COMPLETED` (Android 15+ forbids starting a
+     * `dataSync` foreground service from that receiver). The start is delayed by
+     * [BOOT_GRACE_MILLIS] and fired as an alarm instead. Callers that already run in the
+     * app or in a broadcast that may start a foreground service (time change, exact-alarm
+     * permission grant, [reconcileSchedule]) pass true and start immediately.
+     *
+     * An expired window is not planned here; [ScheduleEngine] clears it.
+     */
     fun planRestore(
         schedule: DownloadSchedule,
         now: Long,
-        delivery: AlarmDelivery
+        delivery: AlarmDelivery,
+        dispatchStartImmediately: Boolean = false
     ): ScheduleAlarmPlan {
+        require(now < schedule.endAtMillis) {
+            "Expired windows are cleared by ScheduleEngine, not re-armed"
+        }
         return when {
-            now >= schedule.endAtMillis -> ScheduleAlarmPlan(
-                alarms = listOf(
-                    PlannedAlarm(now + BOOT_GRACE_MILLIS, ScheduleSignal.END, delivery)
-                ),
-                dispatchImmediately = null
-            )
-
-            now >= schedule.startAtMillis -> ScheduleAlarmPlan(
-                alarms = listOf(
-                    PlannedAlarm(now + BOOT_GRACE_MILLIS, ScheduleSignal.START, delivery),
-                    PlannedAlarm(schedule.endAtMillis, ScheduleSignal.END, delivery)
-                ),
-                dispatchImmediately = null
-            )
+            now >= schedule.startAtMillis -> {
+                if (dispatchStartImmediately) {
+                    ScheduleAlarmPlan(
+                        alarms = listOf(
+                            PlannedAlarm(schedule.endAtMillis, ScheduleSignal.END, delivery)
+                        ),
+                        dispatchImmediately = ScheduleSignal.START
+                    )
+                } else {
+                    ScheduleAlarmPlan(
+                        alarms = listOf(
+                            PlannedAlarm(now + BOOT_GRACE_MILLIS, ScheduleSignal.START, delivery),
+                            PlannedAlarm(schedule.endAtMillis, ScheduleSignal.END, delivery)
+                        ),
+                        dispatchImmediately = null
+                    )
+                }
+            }
 
             else -> ScheduleAlarmPlan(
                 alarms = listOf(

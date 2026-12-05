@@ -2,6 +2,7 @@ package com.rarestardev.turbodownloader.core
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -18,6 +19,7 @@ import com.rarestardev.turbodownloader.state.DownloadId
 import com.rarestardev.turbodownloader.utils.FormatUtils
 import com.rarestardev.turbodownloader.utils.NetworkMonitor
 import com.rarestardev.turbodownloader.utils.TurboConstants
+import com.rarestardev.turbodownloader.utils.OemBackgroundRestrictions
 
 class TurboDownloader private constructor(
     private val context: Context,
@@ -88,40 +90,32 @@ class TurboDownloader private constructor(
         val maxAttempts = NETWORK_WAIT_ATTEMPTS
         val waitMs = NETWORK_WAIT_STEP_MILLIS
 
-        var attempt = 1
-        while (true) {
-            val available = if (attempt == 1) {
-                networkMonitor.isNetworkAvailable()
-            } else {
-                networkMonitor.awaitNetwork(waitMs)
-            }
-            if (available) {
-                connectionListener?.onInternetAvailable()
-                val request = DownloadRequest(
-                    uri = url,
-                    fileName = finalName,
-                    threadCount = threadCount,
-                    autoThreading = autoThreading
-                )
-                return manager.enqueue(request)
-            }
+        val available = networkMonitor.waitUntilAvailable(
+            maxAttempts,
+            waitMs
+        ) { attempt, max, step ->
             Log.w(
                 TurboConstants.TURBO_DOWNLOADER_LOG,
-                "No network (attempt $attempt/$maxAttempts)"
+                "No network (attempt $attempt/$max)"
             )
-
-            if (attempt == maxAttempts) {
-                Log.e(
-                    TurboConstants.TURBO_DOWNLOADER_LOG,
-                    "Download not started: no network after $maxAttempts checks: $url"
-                )
-                connectionListener?.onInternetFailed()
-                return null
-            }
-
-            connectionListener?.onRetry(attempt, maxAttempts, waitMs)
-            attempt++
+            connectionListener?.onRetry(attempt, max, step)
         }
+        if (available) {
+            connectionListener?.onInternetAvailable()
+            val request = DownloadRequest(
+                uri = url,
+                fileName = finalName,
+                threadCount = threadCount,
+                autoThreading = autoThreading
+            )
+            return manager.enqueue(request)
+        }
+        Log.e(
+            TurboConstants.TURBO_DOWNLOADER_LOG,
+            "Download not started: no network after $maxAttempts checks: $url"
+        )
+        connectionListener?.onInternetFailed()
+        return null
     }
 
     /**
@@ -254,9 +248,20 @@ class TurboDownloader private constructor(
      * Sets a one-time download schedule.
      *
      * Downloads are allowed only between startAtMillis and endAtMillis while [scheduleEnabled] is true.
-     * The window does not repeat. After it ends, downloads stay paused until [clearSchedule].
-     * On Android 12 and later the window can open while the app is in the background only when
-     * exact alarms are allowed. [exactAlarmAccess] reports that constraint.
+     * The window does not repeat. After a normal end (the end alarm fires), downloads stay paused
+     * until [clearSchedule]. If the process comes back after the window has already ended
+     * (device off, force-stop, missed alarm), the saved window is cleared, scheduling stays
+     * enabled, and those transfers are not started.
+     *
+     * A scheduled start waits for a network the same way [startDownload] does. Downloads
+     * interrupted mid-window by process death are paused with [com.rarestardev.turbodownloader.state.PauseReason.SCHEDULE]
+     * and resume when the window is applied again.
+     *
+     * On Android 12 and later the window opens on time in the background only when exact
+     * alarms are allowed. [exactAlarmAccess] reports that constraint and the settings intent
+     * that requests it. Without the permission the library falls back to inexact
+     * `setAndAllowWhileIdle` alarms, and if Android refuses to start the foreground service
+     * a notification is posted so the user can start the run by tapping it.
      */
     fun setSchedule(schedule: DownloadSchedule) {
         checkScheduleEnabled()
@@ -292,7 +297,12 @@ class TurboDownloader private constructor(
 
     /**
      * Re-arms alarms from the saved window and applies it to downloads already on disk.
-     * Call this when the process starts if [scheduleEnabled] is already true.
+     * Call this when the process starts if [scheduleEnabled] is already true, and when
+     * the host returns to the foreground (so a scheduled start that Android blocked in
+     * the background can run).
+     *
+     * If the window is already open, work starts immediately (after a network wait).
+     * If the window has already ended, it is cleared and nothing is started.
      */
     fun reconcileSchedule() {
         checkScheduleEnabled()
@@ -306,9 +316,13 @@ class TurboDownloader private constructor(
     }
 
     private fun applySavedSchedule() {
-        scheduler.restoreAfterBoot()
+        scheduler.restoreNow()
+        val schedule = scheduler.current()
+        if (schedule == null) {
+            manager.disarmScheduleWindow()
+            return
+        }
         manager.armScheduleWindow()
-        val schedule = scheduler.current() ?: return
         if (schedule.isActive()) {
             manager.onScheduleStart()
         } else {
@@ -323,6 +337,12 @@ class TurboDownloader private constructor(
      */
     fun isNetworkAvailable(): Boolean = networkMonitor.isNetworkAvailable()
 
+    /**
+     * True when the host may post notifications. On Android 13 (API 33) and later
+     * this is [android.Manifest.permission.POST_NOTIFICATIONS]; the library cannot
+     * request it, so the host should ask before a scheduled run if it wants the
+     * status-bar progress, the blocked-start notification, and the timeout notice.
+     */
     fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ActivityCompat.checkSelfPermission(
@@ -336,11 +356,32 @@ class TurboDownloader private constructor(
         }
     }
 
-    private companion object {
-        /** Network checks made by [startDownload] before it gives up. */
+    /**
+     * True when the host is on the system battery-optimization exemption list
+     * (API 23+). See [OemBackgroundRestrictions].
+     */
+    fun isIgnoringBatteryOptimizations(): Boolean =
+        OemBackgroundRestrictions.isIgnoringBatteryOptimizations(context)
+
+    /**
+     * Opens the host app's system settings page (Autostart, battery, notifications).
+     * No special permission is required.
+     */
+    fun appDetailsSettingsIntent(): Intent =
+        OemBackgroundRestrictions.appDetailsSettingsIntent(context)
+
+    /**
+     * Opens the system list of battery-optimized apps (API 23+).
+     * No special permission is required.
+     */
+    fun batteryOptimizationListIntent(): Intent =
+        OemBackgroundRestrictions.batteryOptimizationListIntent()
+
+    internal companion object {
+        /** Network checks made by [startDownload] and a scheduled start before giving up. */
         const val NETWORK_WAIT_ATTEMPTS = 5
 
-        /** Longest wait for a network between two checks of [startDownload]. */
+        /** Longest wait for a network between two checks of [startDownload] or a scheduled start. */
         const val NETWORK_WAIT_STEP_MILLIS = 5_000L
     }
 

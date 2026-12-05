@@ -71,6 +71,31 @@ internal class NetworkMonitor(context: Context) {
         }
     }
 
+    /**
+     * First checks [isNetworkAvailable], then waits up to [maxAttempts] times
+     * with [awaitNetwork] for [stepMillis] each. Returns true as soon as a
+     * usable network appears. [onAttemptFailed] is called after a failed
+     * attempt when another wait will follow.
+     */
+    suspend fun waitUntilAvailable(
+        maxAttempts: Int,
+        stepMillis: Long,
+        onAttemptFailed: (attempt: Int, maxAttempts: Int, stepMillis: Long) -> Unit = { _, _, _ -> }
+    ): Boolean {
+        var attempt = 1
+        while (true) {
+            val available = if (attempt == 1) {
+                isNetworkAvailable()
+            } else {
+                awaitNetwork(stepMillis)
+            }
+            if (available) return true
+            if (attempt >= maxAttempts) return false
+            onAttemptFailed(attempt, maxAttempts, stepMillis)
+            attempt++
+        }
+    }
+
     private fun isUsable(caps: NetworkCapabilities): Boolean = NetworkPolicy.isUsable(
         hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
         isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),

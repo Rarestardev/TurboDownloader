@@ -52,11 +52,42 @@ internal class ScheduleEngine(
         cancelAlarm(ScheduleSignal.END)
     }
 
-    fun restoreAfterBoot() {
+    /**
+     * Re-arms alarms after `BOOT_COMPLETED` or `MY_PACKAGE_REPLACED`.
+     * Does not start a foreground service from the boot receiver: an already-open
+     * window is started by a short-delayed alarm, and an expired window is cleared
+     * without dispatching.
+     */
+    fun restoreAfterBoot() = restore(dispatchStartImmediately = false)
+
+    /**
+     * Re-arms alarms when the process is already allowed to start work (app
+     * foreground, `reconcileSchedule`, time/time-zone change, or exact-alarm
+     * permission grant). An already-open window starts immediately; an expired
+     * window is ended and then cleared so it no longer blocks new downloads.
+     */
+    fun restoreNow() = restore(dispatchStartImmediately = true)
+
+    private fun restore(dispatchStartImmediately: Boolean) {
         val schedule = storage.get() ?: return
-        val plan = SchedulePlanner.planRestore(schedule, clock(), delivery())
+        val now = clock()
         cancelAlarm(ScheduleSignal.START)
         cancelAlarm(ScheduleSignal.END)
+        if (now >= schedule.endAtMillis) {
+            if (dispatchStartImmediately) {
+                dispatchNow(ScheduleSignal.END)
+            } else {
+                storage.recordSignal(ScheduleSignal.END, now)
+            }
+            storage.clearWindowKeepingEnabled()
+            return
+        }
+        val plan = SchedulePlanner.planRestore(
+            schedule,
+            now,
+            delivery(),
+            dispatchStartImmediately
+        )
         plan.alarms.forEach(scheduleAlarm)
         plan.dispatchImmediately?.let(dispatchNow)
     }

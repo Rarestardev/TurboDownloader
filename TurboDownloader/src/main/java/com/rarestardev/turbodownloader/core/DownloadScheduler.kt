@@ -43,6 +43,8 @@ internal class DownloadScheduler(context: Context) {
 
     fun restoreAfterBoot() = engine.restoreAfterBoot()
 
+    fun restoreNow() = engine.restoreNow()
+
     fun current(): DownloadSchedule? = engine.current()
 
     fun peek(): DownloadSchedule? = storage.peek()

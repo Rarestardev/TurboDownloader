@@ -16,6 +16,17 @@ internal interface ScheduleStore {
     fun maxConcurrentDownloads(): Int
     fun setMaxConcurrentDownloads(value: Int)
     fun clear()
+
+    /**
+     * Drops the saved start/end times but keeps [isSchedulingEnabled] and other
+     * preferences. Used when a window has already ended so it no longer blocks
+     * new downloads.
+     */
+    fun clearWindowKeepingEnabled()
+
+    fun setPendingScheduleStart(pending: Boolean)
+    fun isPendingScheduleStart(): Boolean
+
     fun recordSignal(signal: ScheduleSignal, atMillis: Long)
     fun lastSignal(): ScheduleSignalRecord?
 }
@@ -92,9 +103,26 @@ internal class PreferenceScheduleStore(
             remove(KEY_END)
             remove(KEY_LAST_SIGNAL)
             remove(KEY_LAST_SIGNAL_AT)
+            remove(KEY_PENDING_START)
             putBoolean(KEY_ENABLED, false)
         }
     }
+
+    override fun clearWindowKeepingEnabled() {
+        prefs.edit {
+            remove(KEY_START)
+            remove(KEY_END)
+            remove(KEY_PENDING_START)
+        }
+    }
+
+    override fun setPendingScheduleStart(pending: Boolean) {
+        prefs.edit {
+            if (pending) putBoolean(KEY_PENDING_START, true) else remove(KEY_PENDING_START)
+        }
+    }
+
+    override fun isPendingScheduleStart(): Boolean = prefs.getBoolean(KEY_PENDING_START, false)
 
     override fun recordSignal(signal: ScheduleSignal, atMillis: Long) {
         prefs.edit {
@@ -119,5 +147,6 @@ internal class PreferenceScheduleStore(
         const val KEY_MAX_CONCURRENT = "max_concurrent_downloads"
         const val KEY_LAST_SIGNAL = "schedule_last_signal"
         const val KEY_LAST_SIGNAL_AT = "schedule_last_signal_at"
+        const val KEY_PENDING_START = "schedule_pending_start"
     }
 }

@@ -164,9 +164,12 @@ Turning scheduling on applies the saved window:
 - downloads run only between the saved start and end
 - the window does not repeat
 - outside the window, an immediate download waits; a queued item stays queued
-- when the start time is reached, queued items start; a download you paused yourself stays paused
-- after the end, they stay paused until `clearSchedule()`
+- when the start time is reached, the library waits for a network the same way `startDownload` does, then queued items start; a download you paused yourself stays paused
+- if the process comes back while the window is still open (reboot, an app update, or a missed start), work starts immediately, or a moment later from boot so a `dataSync` foreground service is not started directly from `BOOT_COMPLETED`
+- if the window has already ended when the process comes back (device off past the end time, missed end alarm), the saved window is cleared, scheduling stays enabled, and those transfers are **not** started. New downloads are no longer blocked by the expired window
+- after a normal end (the end alarm fires while the app can run), they stay paused until `clearSchedule()`
 - a download you paused yourself stays paused
+- a download that was running when the process was killed mid-window is paused with a schedule reason and resumes when that window is applied again
 
 Turning scheduling off keeps the saved window but stops enforcing it. Downloads that the window itself had paused may continue. Items added only to the queue stay held, and a download you paused yourself stays paused. Set `scheduleEnabled = true` again to arm the same window. Opening the app or calling `reconcileSchedule()` does not start those held items.
 
@@ -209,13 +212,20 @@ val saved = downloader.currentSchedule()
 
 `setSchedule`, `clearSchedule`, and `reconcileSchedule` throw if scheduling is off. `currentSchedule()` still returns a window that was kept while scheduling is off. The end must be after the start and in the future. A window may already have started.
 
-Exact alarms:
+Exact alarms, permissions, and host-app requirements by Android version:
 
-- Android 7 through 11 fire the window at the chosen time without an extra permission.
-- On Android 12 and later, the window opens on time while the app is in the background only if exact alarms are allowed. `exactAlarmAccess()` reports whether that permission is required, whether it is granted, and the settings screen that requests it.
-- While this process is alive, the window still opens and closes on time if exact alarms are unavailable. A stopped process needs the exact alarm to wake it.
+- Android 7 through 11 (API 24–30): the window fires at the chosen time without an extra alarm permission. `PendingIntent` flags are `FLAG_IMMUTABLE`.
+- Android 12 (API 31) and later: the window opens on time in the background only if exact alarms are allowed. `exactAlarmAccess()` reports whether that permission is required, whether it is granted, and a `settingsIntent` (`Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM`) the host can start. Without the permission the library falls back to inexact `setAndAllowWhileIdle` alarms (they may be late by many minutes). If an alarm fires but Android refuses to start the foreground service (`ForegroundServiceStartNotAllowedException`), the library posts a notification the user can tap to start the run, and remembers the pending start so `reconcileSchedule()` (call it when the app returns to the foreground) can retry. The library listens for `AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED` and re-arms alarms when the user grants the permission.
+- Android 13 (API 33) and later: exact alarms are denied by default for apps that target API 33+. Also request `POST_NOTIFICATIONS` at runtime. The library already declares the permission, but it cannot show the progress notification, the blocked-start notification, or the timeout notice without it.
+- Android 14 (API 34) and later: the download service is a `dataSync` foreground service. The library manifest already declares `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC`.
+- Android 15 (API 35) and later: a `dataSync` foreground service may run for about six hours out of a 24-hour window when the host targets API 35+. The library implements `Service.onTimeout`. When the quota is exhausted it pauses and saves transfers, shows a notification, and stops the service instead of crashing. Opening the app and calling `reconcileSchedule()` (or tapping Resume) continues from the saved bytes. The six-hour quota typically resets when the app is in the foreground. The library never starts that service directly from `BOOT_COMPLETED` or `MY_PACKAGE_REPLACED`.
+- Reboot, app update, time, and time zone: the library manifest declares `RECEIVE_BOOT_COMPLETED` and a receiver for `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, and `TIMEZONE_CHANGED` (`exported="false"`). Alarms are re-armed automatically; still call `reconcileSchedule()` when the process starts if `scheduleEnabled` is already true.
 
-The library manifest already declares `SCHEDULE_EXACT_ALARM` and `RECEIVE_BOOT_COMPLETED`.
+OEM battery savers (Xiaomi / MIUI, some other vendors) can still drop alarms even when exact alarms are allowed. The library cannot enable Autostart or ignore-battery-optimizations by itself, and it does not declare `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (restricted on Google Play). Use `downloader.isIgnoringBatteryOptimizations()`, `downloader.appDetailsSettingsIntent()`, and `downloader.batteryOptimizationListIntent()` (or `OemBackgroundRestrictions`) to send the user to system settings. On MIUI also ask them to enable Autostart; that screen has no stable public intent.
+
+A **force-stop** from system settings clears alarms and blocks `BOOT_COMPLETED` until the user opens the app again. That is an Android limitation; the library cannot work around it.
+
+The library manifest already declares `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `INTERNET`, and `ACCESS_NETWORK_STATE`.
 
 ---
 
@@ -264,7 +274,7 @@ The values above are the defaults, so `setRetryPolicy` is optional. `RetryPolicy
 
 `RangeNotSupportedException` and `RemoteFileChangedException` extend `NonRetryableDownloadException` (an `IOException`) and are available in `DownloadState.Failed.error`.
 
-**Process killed.** When the app process dies during a download (swiped away, out of memory, crash), the Room row would stay `RUNNING`. When the download manager starts again it marks such rows `PAUSED`, as a manual pause, and publishes `DownloadState.Paused`. Your UI, and the paused notification while the service runs, then shows **Resume**. These downloads do not restart on their own, not even when a schedule window opens. Resume continues from the saved bytes.
+**Process killed.** When the app process dies during a download (swiped away, out of memory, crash, or an Android 15+ `dataSync` timeout), the Room row would stay `RUNNING`. When the download manager starts again it marks such rows `PAUSED` and publishes `DownloadState.Paused`. If scheduling is enabled and a window is still open, the pause reason is `SCHEDULE`, so the next schedule-start (boot alarm, a short-delayed start, or `reconcileSchedule()`) resumes them. Otherwise the reason is a manual pause: your UI, and the paused notification while the service runs, shows **Resume**, and they do not restart on their own. Resume always continues from the saved bytes. No Room schema change is required for this distinction.
 
 ---
 
@@ -331,6 +341,17 @@ Keep the same placeholders: `%1$d` is the percent, and the `%s` values are alrea
 ### Unreleased
 
 - The project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+
+**Scheduled downloads**
+
+- A download interrupted mid-window by process death is now paused with `PauseReason.SCHEDULE` (not a manual pause) and resumes when that window is applied again. A download the user paused stays manual. No Room migration: the existing `pauseReason` column is used.
+- Past-due windows: if the process comes back while the window is still open, work starts immediately (or after a short delay from boot). If the window has already ended, it is cleared, scheduling stays enabled, and nothing is started. A normal end alarm still pauses transfers and keeps the window until `clearSchedule()`.
+- A scheduled start waits for a network with `NetworkMonitor`, the same way `startDownload` does.
+- On Android 12+ the library checks `canScheduleExactAlarms()` and falls back to `setAndAllowWhileIdle` when exact alarms are not allowed. `exactAlarmAccess().settingsIntent` opens `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`. A `ForegroundServiceStartNotAllowedException` posts a tappable notification and is retried from `reconcileSchedule()` or after the exact-alarm permission changes (`ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`).
+- Alarms are re-armed after `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, and `TIMEZONE_CHANGED`.
+- Android 15+ `dataSync` timeout: `Service.onTimeout` pauses and saves transfers, shows a notification, and stops the service so the process is not killed. Opening the app (or tapping the notice) can resume them.
+- `OemBackgroundRestrictions` and `TurboDownloader` helpers point the user to app settings and the battery-optimization list (MIUI Autostart has no public intent). Force-stop still cannot be worked around.
+- Public API is backward compatible. New APIs: `isIgnoringBatteryOptimizations()`, `appDetailsSettingsIntent()`, `batteryOptimizationListIntent()`, and the existing `exactAlarmAccess()` / `hasNotificationPermission()`.
 
 ### 1.6.2
 
