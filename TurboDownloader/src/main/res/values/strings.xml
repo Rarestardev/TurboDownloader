@@ -29,4 +29,10 @@
     <string name="turbo_notification_paused_text">%1$d%% • %2$s / %3$s</string>
     <!-- Paused when the total size is unknown: downloaded size -->
     <string name="turbo_notification_paused_text_unknown_total">%1$s</string>
+    <!-- Shown when a scheduled start could not launch the foreground service from the background. -->
+    <string name="turbo_notification_schedule_blocked_title">دانلود زمان‌دار شروع نشد</string>
+    <string name="turbo_notification_schedule_blocked_text">برای شروع دانلود ضربه بزنید. در اندروید ۱۲ و بالاتر اجازه «هشدارها و یادآورها» را هم بدهید.</string>
+    <!-- Shown after the dataSync foreground-service 6-hour limit (Android 15+). -->
+    <string name="turbo_notification_timeout_title">دانلود به‌خاطر محدودیت سیستم متوقف شد</string>
+    <string name="turbo_notification_timeout_text">پیشرفت ذخیره شده است. برنامه را باز کنید تا ادامه پیدا کند.</string>
 </resources>

@@ -18,6 +18,12 @@ import kotlin.jvm.java
 internal object NotificationHelper {
     private const val CHANNEL_ID = "turbodownloader_channel"
 
+    const val NOTIFICATION_ID_SCHEDULE_BLOCKED = 9101
+    const val NOTIFICATION_ID_TIMEOUT = 9102
+    private const val REQUEST_SCHEDULE_START = 9101
+    private const val REQUEST_TIMEOUT_OPEN = 9102
+    private const val REQUEST_LAUNCH_APP = 9100
+
     const val ACTION_PAUSE = "ACTION_PAUSE"
     const val ACTION_RESUME = "ACTION_RESUME"
     const val ACTION_CANCEL = "ACTION_CANCEL"
@@ -306,5 +312,73 @@ internal object NotificationHelper {
             PendingIntent.FLAG_MUTABLE
 //                    or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    /**
+     * Posted when a schedule-start alarm fired but Android refused to start the
+     * foreground service from the background (API 31+, typically because exact
+     * alarms are not allowed). Tapping it starts [DownloadService], which is
+     * allowed as a user-visible notification action, or opens the host app.
+     */
+    fun notifyScheduleStartBlocked(context: Context) {
+        createChannel(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIFICATION_ID_SCHEDULE_BLOCKED, createScheduleStartBlocked(context))
+    }
+
+    /**
+     * Posted after a dataSync foreground-service timeout (API 35+). Transfers
+     * have already been paused and saved; tapping opens the host app so the user
+     * can resume (bringing the app to the foreground also resets the 6-hour quota).
+     */
+    fun notifyTimeoutPaused(context: Context) {
+        createChannel(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIFICATION_ID_TIMEOUT, createTimeoutPaused(context))
+    }
+
+    private fun createScheduleStartBlocked(context: Context): Notification {
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(context.getString(R.string.turbo_notification_schedule_blocked_title))
+            .setContentText(context.getString(R.string.turbo_notification_schedule_blocked_text))
+            .setContentIntent(scheduleServicePendingIntent(context, DownloadService.ACTION_SCHEDULE_START, REQUEST_SCHEDULE_START))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .build()
+    }
+
+    private fun createTimeoutPaused(context: Context): Notification {
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_pause)
+            .setContentTitle(context.getString(R.string.turbo_notification_timeout_title))
+            .setContentText(context.getString(R.string.turbo_notification_timeout_text))
+            .setContentIntent(launchAppPendingIntent(context) ?: scheduleServicePendingIntent(context, DownloadService.ACTION_SCHEDULE_START, REQUEST_TIMEOUT_OPEN))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+    }
+
+    private fun scheduleServicePendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, DownloadService::class.java).setAction(action)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(context, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(context, requestCode, intent, flags)
+        }
+    }
+
+    private fun launchAppPendingIntent(context: Context): PendingIntent? {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(context, REQUEST_LAUNCH_APP, launch, flags)
     }
 }

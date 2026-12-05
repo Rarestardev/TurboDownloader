@@ -7,7 +7,9 @@ import com.rarestardev.turbodownloader.state.PauseReason
 internal object ScheduleGate {
     /**
      * Downloads are allowed only inside a saved window.
-     * An expired window keeps blocking until the schedule is cleared.
+     * An expired window that is still stored keeps blocking until it is cleared.
+     * [ScheduleEngine.restoreNow] and [ScheduleEngine.restoreAfterBoot] clear an already-ended
+     * window automatically so it no longer blocks new downloads.
      */
     fun allowsDownload(
         schedulingEnabled: Boolean,
