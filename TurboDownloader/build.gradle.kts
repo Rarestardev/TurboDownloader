@@ -45,7 +45,7 @@ publishing {
             // Must match include(":turbodownloader") so JitPack publishes one
             // coordinate, not both TurboDownloader and turbodownloader.
             artifactId = "turbodownloader"
-            version = "1.6.3" // keep in sync with the git tag used by JitPack
+            version = "1.6.4" // keep in sync with the git tag used by JitPack
             pom {
                 licenses {
                     license {
