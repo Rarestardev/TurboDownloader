@@ -68,7 +68,7 @@ Add dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:1.6.3")
+    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:1.6.4")
 }
 ```
 
@@ -76,7 +76,7 @@ With a version catalog (`gradle/libs.versions.toml`), only the version entry cha
 
 ```toml
 [versions]
-turbodownloader = "1.6.3"
+turbodownloader = "1.6.4"
 
 [libraries]
 turbodownloader = { module = "com.github.RareStarDev.TurboDownloader:turbodownloader", version.ref = "turbodownloader" }
@@ -375,7 +375,7 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 
 ### Unreleased
 
-### 1.6.3
+### 1.6.4
 
 - The project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
 
@@ -397,6 +397,10 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 - Android 15+ `dataSync` timeout: `Service.onTimeout` pauses and saves transfers, shows a notification, and stops the service so the process is not killed. Opening the app (or tapping the notice) can resume them.
 - `OemBackgroundRestrictions` and `TurboDownloader` helpers point the user to app settings and the battery-optimization list (MIUI Autostart has no public intent). Force-stop still cannot be worked around.
 - Public API is backward compatible. New APIs: `isIgnoringBatteryOptimizations()`, `appDetailsSettingsIntent()`, `batteryOptimizationListIntent()`, and the existing `exactAlarmAccess()` / `hasNotificationPermission()`.
+
+### 1.6.3
+
+- The `1.6.3` tag was first created on `fc92062`, which does not include the notification-text fix. It was later moved onto `29e2e2f`. JitPack may still serve a cached build of the first `1.6.3`. Depend on `1.6.4` for the notification, scheduling, and sample-app changes.
 
 ### 1.6.2
 
