@@ -68,7 +68,7 @@ Add dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:1.6.2")
+    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:1.6.3")
 }
 ```
 
@@ -76,7 +76,7 @@ With a version catalog (`gradle/libs.versions.toml`), only the version entry cha
 
 ```toml
 [versions]
-turbodownloader = "1.6.2"
+turbodownloader = "1.6.3"
 
 [libraries]
 turbodownloader = { module = "com.github.RareStarDev.TurboDownloader:turbodownloader", version.ref = "turbodownloader" }
@@ -375,11 +375,13 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 
 ### Unreleased
 
+### 1.6.3
+
 - The project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
 
 **Notifications**
 
-- User-visible notification text no longer includes the library name. The foreground-service notification title is the host app's launcher label (or `turbo_notification_service_title` if the host sets a non-empty override). The body is the neutral `turbo_notification_service_text`. The channel id is unchanged (`turbodownloader_channel`); the visible channel name and description are `turbo_notification_channel_name` and `turbo_notification_channel_description`, and are refreshed when the channel is re-created. Paused, completed, and failed titles are also string resources so hosts can override them.
+- User-visible notification text no longer includes the library name. The foreground-service notification title is the host app's launcher label (or `turbo_notification_service_title` if the host sets a non-empty override). The body is the neutral `turbo_notification_service_text` ("Downloading…"). Defaults are English in `values/strings.xml`, with Persian translations in `values-fa`. The channel id is unchanged (`turbodownloader_channel`); the visible channel name and description are `turbo_notification_channel_name` and `turbo_notification_channel_description`, and are refreshed when the channel is re-created. Paused, completed, and failed titles are also string resources so hosts can override them.
 
 **Sample app**
 
