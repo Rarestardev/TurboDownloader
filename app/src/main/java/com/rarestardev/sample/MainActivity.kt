@@ -3,7 +3,6 @@ package com.rarestardev.sample
 import android.Manifest
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -20,6 +19,8 @@ import com.rarestardev.turbodownloader.core.TurboDownloader
 import com.rarestardev.turbodownloader.listener.DownloadNotificationListener
 import com.rarestardev.turbodownloader.listener.NetworkConnectionListener
 import com.rarestardev.turbodownloader.state.DownloadId
+import androidx.core.graphics.toColorInt
+import androidx.core.graphics.drawable.toDrawable
 
 class MainActivity : ComponentActivity() {
 
@@ -29,7 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(ColorDrawable(Color.parseColor("#0D1117")))
+        window.setBackgroundDrawable("#0D1117".toColorInt().toDrawable())
 
         downloader = TurboDownloader.Builder(this)
             .setThread(chunkCount)
