@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Persian translations of notification texts. Defaults (English) are in values/strings.xml. -->
+<resources>
+    <string name="turbo_notification_action_pause">توقف</string>
+    <string name="turbo_notification_action_resume">ادامه</string>
+    <string name="turbo_notification_action_cancel">لغو</string>
+    <string name="turbo_notification_failed_text">برای ادامه از همان نقطه، «ادامه» را بزنید</string>
+
+    <string name="turbo_notification_running_title">در حال دانلود %1$d%%</string>
+    <string name="turbo_notification_running_title_unknown_total">در حال دانلود</string>
+    <string name="turbo_notification_running_text">%1$s / %2$s • %3$s</string>
+    <string name="turbo_notification_running_text_unknown_total">%1$s • %2$s</string>
+    <string name="turbo_notification_eta">%1$s مانده</string>
+    <string name="turbo_notification_paused_text">%1$d%% • %2$s / %3$s</string>
+    <string name="turbo_notification_paused_text_unknown_total">%1$s</string>
+    <string name="turbo_notification_schedule_blocked_title">دانلود زمان‌دار شروع نشد</string>
+    <string name="turbo_notification_schedule_blocked_text">برای شروع دانلود ضربه بزنید. در اندروید ۱۲ و بالاتر اجازه «هشدارها و یادآورها» را هم بدهید.</string>
+    <string name="turbo_notification_timeout_title">دانلود به‌خاطر محدودیت سیستم متوقف شد</string>
+    <string name="turbo_notification_timeout_text">پیشرفت ذخیره شده است. برنامه را باز کنید تا ادامه پیدا کند.</string>
+
+    <string name="turbo_notification_channel_name">دانلودها</string>
+    <string name="turbo_notification_channel_description">وضعیت و پیشرفت دانلودها</string>
+    <string name="turbo_notification_service_text">در حال دانلود…</string>
+    <string name="turbo_notification_paused_title">دانلود متوقف شد</string>
+    <string name="turbo_notification_completed_title">دانلود کامل شد</string>
+    <string name="turbo_notification_completed_text">فایل آماده است</string>
+    <string name="turbo_notification_failed_title">خطا در دانلود</string>
+</resources>

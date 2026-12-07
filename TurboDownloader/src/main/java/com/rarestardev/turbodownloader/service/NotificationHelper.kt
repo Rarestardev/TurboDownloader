@@ -29,18 +29,38 @@ internal object NotificationHelper {
     const val ACTION_CANCEL = "ACTION_CANCEL"
     const val ACTION_CLICK = "ACTION_CLICK"
 
+    /**
+     * Creates or updates the download notification channel.
+     *
+     * The channel id ([CHANNEL_ID]) is stable so existing installations keep their
+     * importance and user settings. The user-visible name and description come from
+     * `turbo_notification_channel_name` and `turbo_notification_channel_description`
+     * and are refreshed on every call, which is how Android updates a channel's
+     * label without changing its id.
+     */
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "turbodownloader",
+                context.getString(R.string.turbo_notification_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT
-            )
+            ).apply {
+                description = context.getString(R.string.turbo_notification_channel_description)
+            }
             val nm = context.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(channel)
         }
     }
 
+    /**
+     * Persistent notification used to put [DownloadService] in the foreground
+     * before a per-download notification is ready.
+     *
+     * The title is the host app's label (`applicationInfo.loadLabel`), or
+     * `turbo_notification_service_title` when that resource is non-empty.
+     * The text is the neutral `turbo_notification_service_text`. The library
+     * name is never shown.
+     */
     @SuppressLint("LaunchActivityFromNotification")
     fun createForeground(
         context: Context
@@ -60,12 +80,8 @@ internal object NotificationHelper {
 
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.download_ic)
-            .setContentTitle(
-                "Turbo Downloader"
-            )
-            .setContentText(
-                "Download service running"
-            )
+            .setContentTitle(foregroundTitle(context))
+            .setContentText(context.getString(R.string.turbo_notification_service_text))
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setSilent(true)
@@ -186,7 +202,7 @@ internal object NotificationHelper {
                 android.R.drawable.ic_media_play
             )
             .setContentTitle(
-                "دانلود متوقف شد"
+                context.getString(R.string.turbo_notification_paused_title)
             )
             .setContentText(text)
             .setOngoing(true)
@@ -208,10 +224,10 @@ internal object NotificationHelper {
                 android.R.drawable.stat_sys_download_done
             )
             .setContentTitle(
-                "دانلود کامل شد"
+                context.getString(R.string.turbo_notification_completed_title)
             )
             .setContentText(
-                "فایل آماده است"
+                context.getString(R.string.turbo_notification_completed_text)
             )
             .setAutoCancel(true)
             .build()
@@ -238,7 +254,7 @@ internal object NotificationHelper {
                 android.R.drawable.stat_notify_error
             )
             .setContentTitle(
-                "خطا در دانلود"
+                context.getString(R.string.turbo_notification_failed_title)
             )
             .setContentText(
                 context.getString(R.string.turbo_notification_failed_text)
@@ -359,6 +375,17 @@ internal object NotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
+    }
+
+    /**
+     * Title of the foreground-service notification: a host override if
+     * [R.string.turbo_notification_service_title] is non-empty, otherwise the
+     * host application's launcher label. Never the library name.
+     */
+    private fun foregroundTitle(context: Context): CharSequence {
+        val override = context.getString(R.string.turbo_notification_service_title).trim()
+        if (override.isNotEmpty()) return override
+        return context.applicationInfo.loadLabel(context.packageManager)
     }
 
     private fun scheduleServicePendingIntent(

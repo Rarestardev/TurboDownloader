@@ -299,6 +299,8 @@ The values above are the defaults, so `setRetryPolicy` is optional. `RetryPolicy
 
 The library posts its own notifications. The host app needs no notification code.
 
+User-visible notification text never includes the library name. While the download service is starting, the foreground notification title is the **host app's launcher label** (`applicationInfo.loadLabel`) and the text is a neutral "Downloading…" (`turbo_notification_service_title` may override the title when it is non-empty). The notification channel id stays `turbodownloader_channel` so existing installations keep their importance and user settings; the user-visible channel name defaults to "Downloads" (`turbo_notification_channel_name`). Calling `NotificationManager.createNotificationChannel` again updates that visible name and description.
+
 | State | Actions |
 |-------|---------|
 | Running | Pause, Cancel |
@@ -336,9 +338,25 @@ The button labels are string resources. Override any of them in your app's `res/
 <string name="turbo_notification_eta">%1$s left</string>
 <string name="turbo_notification_paused_text">%1$d%% • %2$s / %3$s</string>
 <string name="turbo_notification_paused_text_unknown_total">%1$s</string>
+<string name="turbo_notification_paused_title">Download paused</string>
+<string name="turbo_notification_completed_title">Download complete</string>
+<string name="turbo_notification_completed_text">The file is ready</string>
+<string name="turbo_notification_failed_title">Download failed</string>
+<string name="turbo_notification_service_title"></string>
+<string name="turbo_notification_service_text">Downloading…</string>
+<string name="turbo_notification_channel_name">Downloads</string>
+<string name="turbo_notification_channel_description">Download status and progress</string>
+<string name="turbo_notification_schedule_blocked_title">Scheduled download did not start</string>
+<string name="turbo_notification_schedule_blocked_text">Tap to start the download. On Android 12 and later, also allow exact alarms.</string>
+<string name="turbo_notification_timeout_title">Download stopped by a system limit</string>
+<string name="turbo_notification_timeout_text">Progress is saved. Open the app to continue.</string>
 ```
 
 Keep the same placeholders: `%1$d` is the percent, and the `%s` values are already formatted sizes and speed.
+
+Leave `turbo_notification_service_title` empty (the default) to keep the host app's label as the service notification title.
+
+Library defaults are English (`values/strings.xml`). Persian translations ship in `values-fa`. The foreground-service notification body is `turbo_notification_service_text` ("Downloading…"), because that notification stays visible for as long as the service runs.
 
 ---
 
@@ -358,6 +376,10 @@ Keep the same placeholders: `%1$d` is the percent, and the `%s` values are alrea
 ### Unreleased
 
 - The project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+
+**Notifications**
+
+- User-visible notification text no longer includes the library name. The foreground-service notification title is the host app's launcher label (or `turbo_notification_service_title` if the host sets a non-empty override). The body is the neutral `turbo_notification_service_text`. The channel id is unchanged (`turbodownloader_channel`); the visible channel name and description are `turbo_notification_channel_name` and `turbo_notification_channel_description`, and are refreshed when the channel is re-created. Paused, completed, and failed titles are also string resources so hosts can override them.
 
 **Sample app**
 
