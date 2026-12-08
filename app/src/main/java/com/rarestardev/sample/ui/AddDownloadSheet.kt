@@ -39,8 +39,8 @@ import com.rarestardev.sample.R
 fun AddDownloadSheet(
     chunkCount: Int,
     onDismiss: () -> Unit,
-    onStartNow: (url: String, fileName: String?) -> Unit,
-    onAddToQueue: (url: String, fileName: String?) -> Unit,
+    onStartNow: (urls: List<String>, fileName: String?) -> Unit,
+    onAddToQueue: (urls: List<String>, fileName: String?) -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -48,15 +48,18 @@ fun AddDownloadSheet(
     var fileName by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    fun parsedName(): String? = fileName.trim().takeIf { it.isNotEmpty() }
+    // One link per line (blank lines are ignored). Several links are sent as one batch.
+    val links = url.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val isBatch = links.size > 1
 
-    fun requireUrl(): String? {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) {
+    fun parsedName(): String? = if (isBatch) null else fileName.trim().takeIf { it.isNotEmpty() }
+
+    fun requireUrls(): List<String>? {
+        if (links.isEmpty()) {
             onMessage(context.getString(R.string.add_url_required))
             return null
         }
-        return trimmed
+        return links
     }
 
     ModalBottomSheet(
@@ -81,10 +84,20 @@ fun AddDownloadSheet(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.add_url_label)) },
                 placeholder = { Text(stringResource(R.string.add_url_placeholder)) },
-                singleLine = true,
+                supportingText = {
+                    Text(
+                        if (isBatch) {
+                            stringResource(R.string.add_batch_count, links.size)
+                        } else {
+                            stringResource(R.string.add_url_hint)
+                        }
+                    )
+                },
+                minLines = 1,
+                maxLines = 6,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next
+                    imeAction = ImeAction.Default
                 ),
                 trailingIcon = {
                     IconButton(
@@ -93,7 +106,8 @@ fun AddDownloadSheet(
                             if (pasted.isNullOrEmpty()) {
                                 onMessage(context.getString(R.string.add_clipboard_empty))
                             } else {
-                                url = pasted
+                                // Pasting again adds another line, so a season can be built up.
+                                url = if (url.isBlank()) pasted else url.trimEnd() + "\n" + pasted
                             }
                         }
                     ) {
@@ -109,7 +123,13 @@ fun AddDownloadSheet(
                 onValueChange = { fileName = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.add_file_name_label)) },
-                singleLine = true
+                singleLine = true,
+                enabled = !isBatch,
+                supportingText = if (isBatch) {
+                    { Text(stringResource(R.string.add_batch_name_hint)) }
+                } else {
+                    null
+                }
             )
             Text(
                 text = stringResource(R.string.add_chunks_label, chunkCount),
@@ -127,13 +147,13 @@ fun AddDownloadSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
-                    onClick = { requireUrl()?.let { onAddToQueue(it, parsedName()) } },
+                    onClick = { requireUrls()?.let { onAddToQueue(it, parsedName()) } },
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(stringResource(R.string.add_to_queue))
                 }
                 Button(
-                    onClick = { requireUrl()?.let { onStartNow(it, parsedName()) } },
+                    onClick = { requireUrls()?.let { onStartNow(it, parsedName()) } },
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(stringResource(R.string.add_start_now))

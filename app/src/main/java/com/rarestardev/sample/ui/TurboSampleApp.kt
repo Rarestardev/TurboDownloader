@@ -1,5 +1,7 @@
 package com.rarestardev.sample.ui
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.rarestardev.sample.R
 import com.rarestardev.sample.schedule.ScheduleRoute
 import com.rarestardev.turbodownloader.core.TurboDownloader
+import com.rarestardev.turbodownloader.model.BatchDownloadResult
+import com.rarestardev.turbodownloader.model.BatchRejectReason
 import com.rarestardev.turbodownloader.state.DownloadId
 import kotlinx.coroutines.launch
 
@@ -108,24 +112,42 @@ fun TurboSampleApp(
         AddDownloadSheet(
             chunkCount = chunkCount,
             onDismiss = { showAdd = false },
-            onStartNow = { url, fileName ->
+            onStartNow = { urls, fileName ->
                 onEnsureNotificationPermission()
                 showAdd = false
                 scope.launch {
                     showMessage(context.getString(R.string.download_starting))
-                    val id = downloader.startDownload(url, fileName)
-                    showMessage(
-                        context.getString(
-                            if (id != null) R.string.download_started else R.string.download_not_started
+                    if (urls.size == 1) {
+                        val id = downloader.startDownload(urls.single(), fileName)
+                        showMessage(
+                            context.getString(
+                                if (id != null) R.string.download_started else R.string.download_not_started
+                            )
                         )
-                    )
+                    } else {
+                        // Several links: one batch, one network wait, ids in the same order.
+                        val result = downloader.startDownloads(urls)
+                        val noNetwork = result.rejected.any { it.reason == BatchRejectReason.NO_NETWORK }
+                        showMessage(
+                            if (noNetwork) {
+                                context.getString(R.string.download_not_started)
+                            } else {
+                                batchMessage(context, R.string.batch_started, result)
+                            }
+                        )
+                    }
                 }
             },
-            onAddToQueue = { url, fileName ->
+            onAddToQueue = { urls, fileName ->
                 showAdd = false
                 scope.launch {
-                    downloader.addToQueues(url, fileName)
-                    showMessage(context.getString(R.string.download_queued))
+                    if (urls.size == 1) {
+                        downloader.addToQueues(urls.single(), fileName)
+                        showMessage(context.getString(R.string.download_queued))
+                    } else {
+                        val result = downloader.addAllToQueues(urls)
+                        showMessage(batchMessage(context, R.string.batch_queued, result))
+                    }
                 }
             },
             onMessage = { showMessage(it) }
@@ -148,4 +170,12 @@ fun TurboSampleApp(
             onDismiss = { showSettings = false }
         )
     }
+}
+
+/** "N added" plus, when links were skipped, which ones and why (1-based line numbers). */
+private fun batchMessage(context: Context, @StringRes summary: Int, result: BatchDownloadResult): String {
+    val text = context.getString(summary, result.accepted.size, result.items.size)
+    if (result.rejected.isEmpty()) return text
+    val skipped = result.rejected.joinToString { "#${it.index + 1} ${it.reason.name.lowercase()}" }
+    return text + " " + context.getString(R.string.batch_skipped, skipped)
 }

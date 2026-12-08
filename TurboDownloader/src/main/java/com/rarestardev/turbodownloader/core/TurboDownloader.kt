@@ -12,6 +12,10 @@ import com.rarestardev.turbodownloader.api.ChunkDownloadApi
 import com.rarestardev.turbodownloader.listener.DownloadNotificationListener
 import com.rarestardev.turbodownloader.listener.NetworkConnectionListener
 import com.rarestardev.turbodownloader.listener.ScheduledQueueFinishedListener
+import com.rarestardev.turbodownloader.model.BatchDownloadItem
+import com.rarestardev.turbodownloader.model.BatchDownloadResult
+import com.rarestardev.turbodownloader.model.BatchItemResult
+import com.rarestardev.turbodownloader.model.BatchRejectReason
 import com.rarestardev.turbodownloader.model.DownloadRequest
 import com.rarestardev.turbodownloader.model.DownloadSchedule
 import com.rarestardev.turbodownloader.model.ScheduleSignalRecord
@@ -87,21 +91,7 @@ class TurboDownloader private constructor(
         val ext = extractExtension(url)
         val finalName = fileName ?: "file_${System.currentTimeMillis()}.$ext"
 
-        val maxAttempts = NETWORK_WAIT_ATTEMPTS
-        val waitMs = NETWORK_WAIT_STEP_MILLIS
-
-        val available = networkMonitor.waitUntilAvailable(
-            maxAttempts,
-            waitMs
-        ) { attempt, max, step ->
-            Log.w(
-                TurboConstants.TURBO_DOWNLOADER_LOG,
-                "No network (attempt $attempt/$max)"
-            )
-            connectionListener?.onRetry(attempt, max, step)
-        }
-        if (available) {
-            connectionListener?.onInternetAvailable()
+        if (awaitNetworkForStart()) {
             val request = DownloadRequest(
                 uri = url,
                 fileName = finalName,
@@ -112,11 +102,146 @@ class TurboDownloader private constructor(
         }
         Log.e(
             TurboConstants.TURBO_DOWNLOADER_LOG,
-            "Download not started: no network after $maxAttempts checks: $url"
+            "Download not started: no network after $NETWORK_WAIT_ATTEMPTS checks: $url"
         )
-        connectionListener?.onInternetFailed()
         return null
     }
+
+    /**
+     * Starts several downloads at once, for example every episode of a season (since 1.7.0).
+     *
+     * Every link becomes its own download with its own [DownloadId], progress, pause, resume,
+     * retries and notification, exactly as if [startDownload] had been called for it. The
+     * differences are:
+     * - the network wait of [startDownload] (with the same [NetworkConnectionListener] calls)
+     *   happens **once** for the whole batch, not once per link;
+     * - links are saved and admitted in list order. At most [maxConcurrentDownloads] files
+     *   transfer at the same time; the others wait (published as paused, waiting for a slot)
+     *   and start in list order as slots free up. Raise [maxConcurrentDownloads] (1 to 5)
+     *   to download several episodes in parallel;
+     * - while a schedule window is closed they are held as QUEUED and start when it opens,
+     *   like a single [startDownload];
+     * - each link is checked first. Blank, malformed (not absolute `http`/`https`) and
+     *   repeated URLs are skipped with a [BatchRejectReason]; the valid links still start.
+     *   A link that is well-formed but fails later (404, unreachable host) fails on its own
+     *   as a normal download and never blocks the others.
+     *
+     * File names: [BatchDownloadItem.fileName] when given, else the last path segment of the
+     * URL (`.../S01E03.mkv` → `S01E03.mkv`), else `file_<time>_<position>.<ext>`. Names that
+     * repeat inside the batch get `_2`, `_3`, … so two links never write to the same file.
+     *
+     * An empty list returns an empty result without waiting for a network. When no network
+     * appears in time, nothing is saved and every valid link is rejected with
+     * [BatchRejectReason.NO_NETWORK].
+     *
+     * @return one [BatchItemResult] per input item, in input order.
+     */
+    suspend fun startDownloads(items: List<BatchDownloadItem>): BatchDownloadResult {
+        val plan = BatchRequestPlanner.plan(items, ::batchFallbackName)
+        val valid = plan.filterIsInstance<BatchRequestPlanner.Planned.Valid>()
+        if (valid.isEmpty()) return batchResult(plan, emptyMap())
+
+        if (!awaitNetworkForStart()) {
+            Log.e(
+                TurboConstants.TURBO_DOWNLOADER_LOG,
+                "Batch not started: no network after $NETWORK_WAIT_ATTEMPTS checks (${valid.size} link(s))"
+            )
+            return BatchDownloadResult(plan.map { planned ->
+                BatchItemResult.Rejected(
+                    planned.index,
+                    planned.url,
+                    (planned as? BatchRequestPlanner.Planned.Invalid)?.reason
+                        ?: BatchRejectReason.NO_NETWORK
+                )
+            })
+        }
+
+        val ids = manager.enqueueAll(valid.map { it.toRequest() })
+        return batchResult(plan, valid.map { it.index }.zip(ids).toMap())
+    }
+
+    /** Same as [startDownloads] for plain URLs; every file name comes from its URL. */
+    @JvmName("startDownloadsFromUrls")
+    suspend fun startDownloads(urls: List<String>): BatchDownloadResult =
+        startDownloads(urls.map { BatchDownloadItem(it) })
+
+    /**
+     * Batch form of [addToQueues] (since 1.7.0): saves every link in the queue and starts
+     * none of them. They stay held exactly like [addToQueues] items until [resume] is called
+     * for each id or an enabled schedule reaches its start time; then they run in list order
+     * within [maxConcurrentDownloads].
+     *
+     * No network wait is made (as with [addToQueues]). Links are validated and named like
+     * [startDownloads]; a row that cannot be saved is reported as
+     * [BatchRejectReason.STORAGE_ERROR] while the others are still saved.
+     *
+     * @return one [BatchItemResult] per input item, in input order.
+     */
+    suspend fun addAllToQueues(items: List<BatchDownloadItem>): BatchDownloadResult {
+        val plan = BatchRequestPlanner.plan(items, ::batchFallbackName)
+        val valid = plan.filterIsInstance<BatchRequestPlanner.Planned.Valid>()
+        if (valid.isEmpty()) return batchResult(plan, emptyMap())
+
+        val ids = manager.addAllToQueue(valid.map { it.toRequest() })
+        val saved = HashMap<Int, DownloadId>()
+        valid.forEachIndexed { position, planned -> ids[position]?.let { saved[planned.index] = it } }
+        return batchResult(plan, saved, missingReason = BatchRejectReason.STORAGE_ERROR)
+    }
+
+    /** Same as [addAllToQueues] for plain URLs; every file name comes from its URL. */
+    @JvmName("addAllToQueuesFromUrls")
+    suspend fun addAllToQueues(urls: List<String>): BatchDownloadResult =
+        addAllToQueues(urls.map { BatchDownloadItem(it) })
+
+    /**
+     * Network wait shared by [startDownload] and [startDownloads]: up to
+     * [NETWORK_WAIT_ATTEMPTS] checks, reporting to [NetworkConnectionListener].
+     */
+    private suspend fun awaitNetworkForStart(): Boolean {
+        val available = networkMonitor.waitUntilAvailable(
+            NETWORK_WAIT_ATTEMPTS,
+            NETWORK_WAIT_STEP_MILLIS
+        ) { attempt, max, step ->
+            Log.w(
+                TurboConstants.TURBO_DOWNLOADER_LOG,
+                "No network (attempt $attempt/$max)"
+            )
+            connectionListener?.onRetry(attempt, max, step)
+        }
+        if (available) {
+            connectionListener?.onInternetAvailable()
+        } else {
+            connectionListener?.onInternetFailed()
+        }
+        return available
+    }
+
+    private fun BatchRequestPlanner.Planned.Valid.toRequest() = DownloadRequest(
+        uri = url,
+        fileName = fileName,
+        threadCount = threadCount,
+        autoThreading = autoThreading
+    )
+
+    private fun batchFallbackName(index: Int, extension: String): String {
+        val base = "file_${System.currentTimeMillis()}_${index + 1}"
+        return if (extension.isEmpty()) base else "$base.$extension"
+    }
+
+    private fun batchResult(
+        plan: List<BatchRequestPlanner.Planned>,
+        ids: Map<Int, DownloadId>,
+        missingReason: BatchRejectReason = BatchRejectReason.STORAGE_ERROR
+    ) = BatchDownloadResult(plan.map { planned ->
+        when (planned) {
+            is BatchRequestPlanner.Planned.Invalid ->
+                BatchItemResult.Rejected(planned.index, planned.url, planned.reason)
+
+            is BatchRequestPlanner.Planned.Valid -> ids[planned.index]?.let { id ->
+                BatchItemResult.Accepted(planned.index, planned.url, id, planned.fileName)
+            } ?: BatchItemResult.Rejected(planned.index, planned.url, missingReason)
+        }
+    })
 
     /**
      * Saves a download in the queue and does not start it.

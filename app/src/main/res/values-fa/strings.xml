@@ -25,7 +25,7 @@
     <string name="action_delete">حذف</string>
     <string name="action_start">شروع</string>
     <string name="add_download">افزودن دانلود</string>
-    <string name="add_url_label">نشانی</string>
+    <string name="add_url_label">لینک‌ها</string>
     <string name="add_url_placeholder">https://</string>
     <string name="add_paste">جای‌گذاری</string>
     <string name="add_file_name_label">نام فایل (اختیاری)</string>
@@ -35,6 +35,12 @@
     <string name="add_to_queue">افزودن به صف</string>
     <string name="add_url_required">ابتدا یک نشانی جای‌گذاری کنید.</string>
     <string name="add_clipboard_empty">کلیپ‌بورد متنی ندارد.</string>
+    <string name="add_url_hint">هر خط یک لینک. چند لینک با هم به‌صورت دسته‌ای شروع می‌شوند.</string>
+    <string name="add_batch_count">%1$d لینک: هر کدام یک دانلود جدا می‌شود.</string>
+    <string name="add_batch_name_hint">با چند لینک، نام هر فایل از لینک خودش گرفته می‌شود.</string>
+    <string name="batch_started">%1$d از %2$d دانلود اضافه شد.</string>
+    <string name="batch_queued">%1$d از %2$d دانلود در صف نگه داشته شد.</string>
+    <string name="batch_skipped">رد شده: %1$s.</string>
     <string name="download_starting">در حال بررسی اتصال و شروع دانلود…</string>
     <string name="download_started">دانلود شروع شد.</string>
     <string name="download_not_started">دانلود شروع نشد: اتصال اینترنت نیست.</string>
