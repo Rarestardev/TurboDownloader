@@ -69,7 +69,7 @@ Add dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:1.7.0")
+    implementation("com.github.RareStarDev:TurboDownloader:1.7.0")
 }
 ```
 
@@ -80,7 +80,7 @@ With a version catalog (`gradle/libs.versions.toml`), only the version entry cha
 turbodownloader = "1.7.0"
 
 [libraries]
-turbodownloader = { module = "com.github.RareStarDev.TurboDownloader:turbodownloader", version.ref = "turbodownloader" }
+turbodownloader = { module = "com.github.RareStarDev:TurboDownloader", version.ref = "turbodownloader" }
 ```
 
 ---
@@ -481,7 +481,7 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 
 - Opening `chunk_downloads.db` no longer crashes hosts that still have database version 1 (TurboDownloader 1.2.1–1.2.3) or 2 (1.4.0). 1.6.1 only registered `MIGRATION_2_3` and `MIGRATION_3_4`, so Room failed with "A migration from 1 to 4 was required but not found." `MIGRATION_1_2` is now included: it rebuilds `downloads` so `status` is TEXT (`DownloadStatus` name), mapping any leftover integer ordinals (`0`..`6`). `MIGRATION_2_3` and `MIGRATION_3_4` are unchanged. Existing in-flight downloads are kept.
 - Both internal database builders go through `DownloadDatabase.open()`, which also sets `fallbackToDestructiveMigration(true)` and `fallbackToDestructiveMigrationOnDowngrade(true)` as a last resort. This database only holds resumable chunk state; dropping it loses in-flight resume data, not finished files.
-- JitPack no longer publishes two modules that differ only by case. `artifactId` is now `turbodownloader`, matching `include(":turbodownloader")`. Depend on `com.github.RareStarDev.TurboDownloader:turbodownloader:1.6.2`.
+- JitPack no longer publishes two modules that differ only by case. `artifactId` is now `turbodownloader`, matching `include(":turbodownloader")`. Depend on `com.github.RareStarDev:TurboDownloader:1.6.2`.
 
 **Migration notes**
 
