@@ -25,7 +25,7 @@
     <string name="action_delete">Delete</string>
     <string name="action_start">Start</string>
     <string name="add_download">Add download</string>
-    <string name="add_url_label">URL</string>
+    <string name="add_url_label">Links</string>
     <string name="add_url_placeholder">https://</string>
     <string name="add_paste">Paste</string>
     <string name="add_file_name_label">File name (optional)</string>
@@ -35,6 +35,12 @@
     <string name="add_to_queue">Add to queue</string>
     <string name="add_url_required">Paste a URL first.</string>
     <string name="add_clipboard_empty">The clipboard has no text.</string>
+    <string name="add_url_hint">One link per line. Several links start as a batch.</string>
+    <string name="add_batch_count">%1$d links: each one becomes its own download.</string>
+    <string name="add_batch_name_hint">With several links each file is named from its link.</string>
+    <string name="batch_started">Added %1$d of %2$d downloads.</string>
+    <string name="batch_queued">Held %1$d of %2$d downloads in the queue.</string>
+    <string name="batch_skipped">Skipped: %1$s.</string>
     <string name="download_starting">Checking the connection and starting the download…</string>
     <string name="download_started">Download started.</string>
     <string name="download_not_started">Download not started: no internet connection.</string>

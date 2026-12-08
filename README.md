@@ -12,6 +12,7 @@ TurboDownloader supports resumable downloads, foreground service, download notif
 ## ✨ Features
 
 - 🚀 Multi-thread downloading
+- 📚 Batch downloads: start or queue many links at once (for example a whole season)
 - ⏸ Pause & Resume downloads
 - ❌ Cancel downloads
 - 📂 Automatic file merging
@@ -142,6 +143,70 @@ lifecycleScope.launch {
     }
 }
 ```
+
+---
+
+## Batch downloads (several links at once)
+
+Since 1.7.0 you can hand the library a whole list of links, for example every episode of a
+season, with one call. Each link becomes its own download: its own `DownloadId`, progress,
+notification, pause, resume and retries, exactly as if you had called `startDownload` for it.
+
+```kotlin
+// Let 2 episodes download at the same time; the rest wait their turn (1..5, default 1).
+downloader.maxConcurrentDownloads = 2
+
+val season = (1..10).map { ep ->
+    val code = "S01E%02d".format(ep)
+    BatchDownloadItem(
+        url = "https://cdn.example.com/my-show/season-1/$code.mkv",
+        fileName = "My Show $code.mkv" // optional
+    )
+}
+
+lifecycleScope.launch {
+    val result = downloader.startDownloads(season)
+
+    // One entry per input link, in the same order.
+    result.items.forEach { item ->
+        when (item) {
+            is BatchItemResult.Accepted -> Log.i("App", "Episode ${item.index + 1}: ${item.id}")
+            is BatchItemResult.Rejected -> Log.w("App", "Skipped ${item.url}: ${item.reason}")
+        }
+    }
+
+    val ids = result.ids // pause/resume/cancel each one, or observe downloadState()
+}
+```
+
+Plain URLs work too; each file is then named from the last part of its link
+(`.../S01E03.mkv` becomes `S01E03.mkv`):
+
+```kotlin
+val result = downloader.startDownloads(
+    listOf(
+        "https://cdn.example.com/my-show/season-1/S01E01.mkv",
+        "https://cdn.example.com/my-show/season-1/S01E02.mkv",
+        "https://cdn.example.com/my-show/season-1/S01E03.mkv"
+    )
+)
+```
+
+To save the whole season without starting it, use `addAllToQueues(...)` (same arguments).
+The items stay held like `addToQueues` items until you call `resume(id)` or an enabled
+schedule reaches its start time.
+
+How a batch behaves:
+
+| Topic | Behavior |
+|-------|----------|
+| Network | `startDownloads` waits for a network **once** for the whole batch (same wait and `NetworkConnectionListener` calls as `startDownload`). If none appears, nothing is saved and every valid link is rejected with `NO_NETWORK`. `addAllToQueues` does not wait. |
+| Order and concurrency | Links are saved and admitted in list order. At most `maxConcurrentDownloads` files transfer at once; the others are shown as paused (waiting for a slot) and start in list order as slots free up. `setThread(...)` still controls the chunks inside each file. |
+| Schedule | While a schedule window is closed the links are held as `QUEUED` and start when it opens, like a single `startDownload`. |
+| Invalid links | Blank (`BLANK_URL`), malformed or non-`http(s)` (`INVALID_URL`) and repeated (`DUPLICATE_URL`, the first copy is kept) links are skipped; the valid ones still start. |
+| Failures | A valid link that fails later (404, unreachable host) fails on its own like any download and frees its slot; it never stops the rest of the batch. |
+| File names | `fileName` when given, else the link's last path segment, else `file_<time>_<position>.<ext>`. Names that repeat inside a batch get `_2`, `_3`, … so two links never write to the same file. |
+| Empty list | Returns an empty result immediately. |
 
 ---
 
@@ -374,6 +439,12 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 ## Changelog
 
 ### Unreleased
+
+- New batch API: `startDownloads(items)` and `addAllToQueues(items)` (also with plain URL lists).
+  One network wait per batch, list order kept, per-link result (`BatchDownloadResult`), blank,
+  malformed and duplicate links skipped, unique file names. See
+  [Batch downloads](#batch-downloads-several-links-at-once).
+- The sample app accepts several links, one per line.
 
 ### 1.6.4
 

@@ -29,8 +29,10 @@ import com.rarestardev.turbodownloader.utils.SpeedCalculator
 import com.rarestardev.turbodownloader.utils.TurboConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +40,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -213,32 +217,11 @@ class DownloadManager(
             // HEAD: size + ETag/Last-Modified. The validators are stored for If-Range on resume.
             // A failed HEAD no longer crashes the app: the size is looked up again when the
             // transfer starts, inside the retry loop (see RemoteInfoPolicy).
-            val remote = fetchRemoteInfoOrUnknown(request.uri)
-            val totalSize = remote.size
-
-            val actualThreadCount = RemoteInfoPolicy.chunkCountFor(
-                if (request.autoThreading && totalSize > 0) {
-                    computeAutoThreadCount(totalSize)
-                } else {
-                    request.threadCount
-                },
-                totalSize
-            )
-
-            val entity = DownloadEntity(
-                id = id.value,
-                url = request.uri,
-                fileName = request.fileName,
-                totalBytes = totalSize,
-                chunkCount = actualThreadCount,
-                status = DownloadStatus.QUEUED,
-                etag = remote.etag,
-                lastModified = remote.lastModified
-            )
+            val entity = buildQueuedEntity(id, request, fetchRemoteInfoOrUnknown(request.uri))
 
             Log.d(
                 TurboConstants.TURBO_DOWNLOADER_LOG,
-                "Used thread for downloads  = ThreadCount : $actualThreadCount , FileSize : $totalSize"
+                "Used thread for downloads  = ThreadCount : ${entity.chunkCount} , FileSize : ${entity.totalBytes}"
             )
             dao.insertDownload(entity)
 
@@ -1172,8 +1155,128 @@ class DownloadManager(
         return id
     }
 
+    /**
+     * Batch form of [enqueue] (since 1.7.0): saves every request in list order and starts each
+     * one like [enqueue] does. Returns the new ids immediately, in the same order.
+     *
+     * - HEAD requests run in parallel, at most [BATCH_REMOTE_INFO_PARALLELISM] at a time, but
+     *   rows are inserted and handed to the transfer gate strictly in list order. The gate
+     *   admits held downloads first-in first-out, so with `maxConcurrentDownloads = 2` episode
+     *   1 and 2 run first, then 3 starts when one of them finishes, and so on.
+     * - Every item is an independent download (own job, progress, pause, retries). An error
+     *   while saving one item publishes [DownloadState.Failed] for that id only; the rest
+     *   continue.
+     * - While a schedule window is closed the rows stay QUEUED, as with [enqueue].
+     */
+    fun enqueueAll(requests: List<DownloadRequest>): List<DownloadId> {
+        if (requests.isEmpty()) return emptyList()
+        ensureServiceRunning()
+        val ids = requests.map { DownloadId(UUID.randomUUID().toString()) }
+
+        scope.launch(Dispatchers.IO) {
+            val remotes = fetchRemoteInfoInParallel(this, requests)
+            requests.forEachIndexed { index, request ->
+                val id = ids[index]
+                try {
+                    val entity = buildQueuedEntity(id, request, remotes[index].await())
+                    dao.insertDownload(entity)
+                    if (!canStartNow()) {
+                        update(id, DownloadState.Queued(id))
+                    } else {
+                        beginTransfer(id)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(
+                        TurboConstants.TURBO_DOWNLOADER_LOG,
+                        "Batch item ${index + 1}/${requests.size} could not be saved: ${e.message}"
+                    )
+                    update(id, DownloadState.Failed(id, e))
+                }
+            }
+        }
+
+        Log.i(TurboConstants.TURBO_DOWNLOADER_LOG, "Batch of ${requests.size} download(s) accepted")
+        return ids
+    }
+
+    /**
+     * Batch form of [addToQueue] (since 1.7.0): saves every request as QUEUED in list order and
+     * starts nothing. HEAD requests run in parallel like [enqueueAll]. The result has one entry
+     * per request: the new id, or null when saving that row failed (the others are still saved).
+     */
+    suspend fun addAllToQueue(requests: List<DownloadRequest>): List<DownloadId?> {
+        if (requests.isEmpty()) return emptyList()
+        val saved = withContext(Dispatchers.IO) {
+            val remotes = fetchRemoteInfoInParallel(this, requests)
+            requests.mapIndexed { index, request ->
+                val id = DownloadId(UUID.randomUUID().toString())
+                try {
+                    dao.insertDownload(buildQueuedEntity(id, request, remotes[index].await()))
+                    update(id, DownloadState.Queued(id))
+                    id
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(
+                        TurboConstants.TURBO_DOWNLOADER_LOG,
+                        "Batch item ${index + 1}/${requests.size} could not be queued: ${e.message}"
+                    )
+                    null
+                }
+            }
+        }
+        Log.i(
+            TurboConstants.TURBO_DOWNLOADER_LOG,
+            "Held ${saved.count { it != null }} of ${requests.size} batch download(s) in queue"
+        )
+        return saved
+    }
+
+    /** One HEAD per request, at most [BATCH_REMOTE_INFO_PARALLELISM] at a time, results in order. */
+    private fun fetchRemoteInfoInParallel(
+        scope: CoroutineScope,
+        requests: List<DownloadRequest>
+    ): List<Deferred<RemoteFileInfo>> {
+        val permits = Semaphore(BATCH_REMOTE_INFO_PARALLELISM)
+        return requests.map { request ->
+            scope.async { permits.withPermit { fetchRemoteInfoOrUnknown(request.uri) } }
+        }
+    }
+
+    /** The QUEUED row that [enqueue] and the batch forms insert for [request]. */
+    private fun buildQueuedEntity(
+        id: DownloadId,
+        request: DownloadRequest,
+        remote: RemoteFileInfo
+    ): DownloadEntity {
+        val totalSize = remote.size
+        val actualThreadCount = RemoteInfoPolicy.chunkCountFor(
+            if (request.autoThreading && totalSize > 0) {
+                computeAutoThreadCount(totalSize)
+            } else {
+                request.threadCount
+            },
+            totalSize
+        )
+        return DownloadEntity(
+            id = id.value,
+            url = request.uri,
+            fileName = request.fileName,
+            totalBytes = totalSize,
+            chunkCount = actualThreadCount,
+            status = DownloadStatus.QUEUED,
+            etag = remote.etag,
+            lastModified = remote.lastModified
+        )
+    }
+
     private companion object {
         /** Granularity of [waitBeforeRetry]; how fast a pause during a backoff is noticed. */
         const val RETRY_WAIT_STEP_MILLIS = 250L
+
+        /** Most HEAD requests a batch sends at the same time (since 1.7.0). */
+        const val BATCH_REMOTE_INFO_PARALLELISM = 4
     }
 }
