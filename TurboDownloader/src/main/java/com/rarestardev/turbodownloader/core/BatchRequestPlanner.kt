@@ -2,6 +2,7 @@ package com.rarestardev.turbodownloader.core
 
 import com.rarestardev.turbodownloader.model.BatchDownloadItem
 import com.rarestardev.turbodownloader.model.BatchRejectReason
+import com.rarestardev.turbodownloader.utils.DestinationSubfolder
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -15,7 +16,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * - Picks a file name: the caller's name, else the decoded last path segment when it has an
  *   extension, else [fallbackName]. Unsafe characters are replaced with `_`, and names that
  *   repeat inside the batch (ignoring case) get `_2`, `_3`, … before the extension so two
- *   episodes can never write to the same file.
+ *   episodes can never write to the same file. Since 1.8.0 names are unique per destination
+ *   folder: the same name in two different subfolders is kept as is.
+ * - Cleans [BatchDownloadItem.destinationSubfolder] with [DestinationSubfolder] (since 1.8.0).
  *
  * The output has one entry per input item, in input order.
  */
@@ -28,7 +31,11 @@ internal object BatchRequestPlanner {
         data class Valid(
             override val index: Int,
             override val url: String,
-            val fileName: String
+            val fileName: String,
+            /** Cleaned subfolder inside `Download`, or null for the `Download` root. */
+            val destinationSubfolder: String? = null,
+            /** Why the requested subfolder was changed or rejected, for the log. */
+            val subfolderNote: String? = null
         ) : Planned()
 
         data class Invalid(
@@ -63,7 +70,14 @@ internal object BatchRequestPlanner {
             val base = item.fileName?.trim()?.takeIf { it.isNotEmpty() }?.let(::sanitize)
                 ?: nameFromUrl(parsed)
                 ?: fallbackName(index, extensionOf(parsed))
-            Planned.Valid(index, url, uniqueName(base, usedNames))
+            val folder = DestinationSubfolder.normalize(item.destinationSubfolder)
+            Planned.Valid(
+                index,
+                url,
+                uniqueName(base, folder.value, usedNames),
+                folder.value,
+                folder.note
+            )
         }
     }
 
@@ -85,15 +99,17 @@ internal object BatchRequestPlanner {
     internal fun sanitize(name: String): String =
         name.replace(UNSAFE_NAME_CHARS, "_").ifBlank { "_" }
 
-    private fun uniqueName(base: String, used: MutableSet<String>): String {
-        if (used.add(base.lowercase())) return base
+    /** Names are compared per folder ([folder] null = the `Download` root), ignoring case. */
+    private fun uniqueName(base: String, folder: String?, used: MutableSet<String>): String {
+        val prefix = (folder?.lowercase() ?: "") + "/"
+        if (used.add(prefix + base.lowercase())) return base
         val dot = base.lastIndexOf('.')
         val stem = if (dot > 0) base.substring(0, dot) else base
         val ext = if (dot > 0) base.substring(dot) else ""
         var n = 2
         while (true) {
             val candidate = "${stem}_$n$ext"
-            if (used.add(candidate.lowercase())) return candidate
+            if (used.add(prefix + candidate.lowercase())) return candidate
             n++
         }
     }

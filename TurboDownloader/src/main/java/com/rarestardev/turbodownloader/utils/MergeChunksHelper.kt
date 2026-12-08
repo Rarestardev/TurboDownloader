@@ -16,13 +16,8 @@ import java.io.File
 
 object MergeChunksHelper {
     /**
-     * Concatenates the `.part` files of [chunks] (ordered by index) into the public Downloads
-     * folder and returns the Uri of the result, or null when the merge failed.
-     *
-     * Since 1.6.0 the `.part` files are deleted only **after** the whole merge succeeded
-     * (see [deleteMergedParts]). If writing fails half way, every `.part` file is still on disk,
-     * so the manager can retry the merge without downloading anything again.
-     * Chunk files are resolved with [DownloadTempFiles.chunkFile].
+     * Same as the 6-argument form with no subfolder: the file goes to the `Download` root.
+     * Kept so code compiled against 1.7.0 still links.
      */
     fun mergeChunkToDownloads(
         context: Context,
@@ -30,15 +25,54 @@ object MergeChunksHelper {
         tempDir: File,
         finalFileName: String,
         mimeType: String
+    ): Uri? = mergeChunkToDownloads(context, chunks, tempDir, finalFileName, mimeType, null)
+
+    /**
+     * Concatenates the `.part` files of [chunks] (ordered by index) into the public Downloads
+     * folder and returns the Uri of the result, or null when the merge failed.
+     *
+     * Since 1.6.0 the `.part` files are deleted only **after** the whole merge succeeded
+     * (see [deleteMergedParts]). If writing fails half way, every `.part` file is still on disk,
+     * so the manager can retry the merge without downloading anything again.
+     * Chunk files are resolved with [DownloadTempFiles.chunkFile].
+     *
+     * @param destinationSubfolder folder inside `Download` (since 1.8.0), for example
+     * `روناک فیلم/Silo`; null means the `Download` root. It is cleaned again with
+     * [DestinationSubfolder]. Android 10+ stores the file with
+     * `RELATIVE_PATH = Download/<subfolder>` (MediaStore creates the folders); older versions
+     * create the folders under the public Downloads directory. When the folder cannot be
+     * created the file is saved in the `Download` root instead and a warning is logged, so the
+     * download is never lost. A name that already exists in the folder is handled exactly as
+     * in the root: MediaStore picks a free name (`name (1).ext`) on Android 10+, and the file
+     * is overwritten below Android 10.
+     */
+    fun mergeChunkToDownloads(
+        context: Context,
+        chunks: List<ChunkEntity>,
+        tempDir: File,
+        finalFileName: String,
+        mimeType: String,
+        destinationSubfolder: String?
     ): Uri? {
+        val subfolder = DestinationSubfolder.normalize(destinationSubfolder).let { normalized ->
+            normalized.note?.let { note ->
+                Log.w(
+                    TurboConstants.TURBO_DOWNLOADER_LOG,
+                    "Destination subfolder: $note" +
+                        if (normalized.value == null) "; saving $finalFileName in the Download root" else ""
+                )
+            }
+            normalized.value
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // use android 10 above
             val nowSeconds = System.currentTimeMillis() / 1000
 
-            val contentValue = ContentValues().apply {
+            fun pendingValues(relativePath: String) = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, finalFileName)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
                 put(MediaStore.Downloads.IS_PENDING, 1)
 
                 put(MediaStore.Downloads.DATE_ADDED, nowSeconds)
@@ -49,7 +83,31 @@ object MergeChunksHelper {
             }
 
             val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValue)
+            var contentValue = pendingValues(Environment.DIRECTORY_DOWNLOADS)
+            var uri: Uri? = null
+
+            if (subfolder != null) {
+                val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$subfolder"
+                val subfolderValues = pendingValues(relativePath)
+                uri = try {
+                    resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, subfolderValues)
+                } catch (e: Exception) {
+                    Log.w(TurboConstants.TURBO_DOWNLOADER_LOG, "MediaStore rejected $relativePath: ${e.message}")
+                    null
+                }
+                if (uri != null) {
+                    contentValue = subfolderValues
+                } else {
+                    Log.w(
+                        TurboConstants.TURBO_DOWNLOADER_LOG,
+                        "Could not create $relativePath; saving $finalFileName in the Download root"
+                    )
+                }
+            }
+
+            if (uri == null) {
+                uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValue)
+            }
 
             uri?.let {
                 try {
@@ -68,12 +126,12 @@ object MergeChunksHelper {
                     contentValue.put(MediaStore.Downloads.DATE_MODIFIED, finalNowSeconds)
 
                     contentValue.put(MediaStore.Downloads.DATE_MODIFIED, System.currentTimeMillis() / 1000)
-                    resolver.update(uri, contentValue, null, null)
+                    resolver.update(it, contentValue, null, null)
                     // Delete the parts only now that the merged file is complete and published.
                     deleteMergedParts(chunks, tempDir)
-                    return uri
+                    return it
                 } catch (e: Exception) {
-                    resolver.delete(uri, null, null)
+                    resolver.delete(it, null, null)
                     Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, e.message ?: "")
                     return null
                 }
@@ -94,7 +152,9 @@ object MergeChunksHelper {
 
             val downloadsDir =
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val outputFile = File(downloadsDir, finalFileName)
+            val targetDir = subfolder?.let { legacySubfolderDir(downloadsDir, it, finalFileName) }
+                ?: downloadsDir
+            val outputFile = File(targetDir, finalFileName)
             try {
                 outputFile.outputStream().use { outputStream ->
                     chunks.sortedBy { sort -> sort.index }.forEach { chunk ->
@@ -132,6 +192,27 @@ object MergeChunksHelper {
             }
         }
 
+        return null
+    }
+
+    /**
+     * Below Android 10: creates `Download/<subfolder>` and returns it, or null (logged) when it
+     * cannot be created or would resolve outside the public Downloads directory.
+     */
+    private fun legacySubfolderDir(downloadsDir: File, subfolder: String, finalFileName: String): File? {
+        val dir = File(downloadsDir, subfolder)
+        val ok = try {
+            val inside = dir.canonicalPath.startsWith(downloadsDir.canonicalPath + File.separator)
+            inside && (dir.isDirectory || dir.mkdirs() || dir.isDirectory)
+        } catch (e: Exception) {
+            Log.w(TurboConstants.TURBO_DOWNLOADER_LOG, "Cannot create ${dir.path}: ${e.message}")
+            false
+        }
+        if (ok) return dir
+        Log.w(
+            TurboConstants.TURBO_DOWNLOADER_LOG,
+            "Could not create ${dir.path}; saving $finalFileName in the Download root"
+        )
         return null
     }
 

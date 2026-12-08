@@ -9,12 +9,25 @@ import com.rarestardev.turbodownloader.state.DownloadId
  * @property url An absolute `http` or `https` URL. Surrounding whitespace is ignored.
  * @property fileName Optional output name. When null or blank the name is taken from the last
  * path segment of [url] (for example `S01E03.mkv`), or `file_<time>_<position>.<ext>` when the
- * URL has no usable segment. Names that repeat inside one batch get a `_2`, `_3`, … suffix.
+ * URL has no usable segment. Names that repeat inside one folder of one batch get a `_2`,
+ * `_3`, … suffix.
+ * @property destinationSubfolder Optional folder inside the public `Download` folder for this
+ * file (since 1.8.0), for example `روناک فیلم/Silo` → `Download/روناک فیلم/Silo/<fileName>`.
+ * Null or blank means the `Download` root (as before 1.8.0), or the batch folder when one is
+ * passed to `startDownloads(items, destinationSubfolder)` / `addAllToQueues(items, destinationSubfolder)`.
+ * The value is relative to `Download`: separators are normalized, segments trimmed, characters
+ * that are not allowed in folder names replaced with `_`; an absolute path or a `..` segment
+ * is rejected and the file is saved in the `Download` root.
  */
 data class BatchDownloadItem(
     val url: String,
-    val fileName: String? = null
-)
+    val fileName: String? = null,
+    val destinationSubfolder: String? = null
+) {
+    /** Keeps the 1.7.0 JVM constructors (binary compatibility). */
+    @Deprecated("Kept for binary compatibility with 1.7.0", level = DeprecationLevel.HIDDEN)
+    constructor(url: String, fileName: String? = null) : this(url, fileName, null)
+}
 
 /** Why one link of a batch was not saved (since 1.7.0). */
 enum class BatchRejectReason {

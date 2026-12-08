@@ -15,7 +15,7 @@ import com.rarestardev.turbodownloader.storage.converter.DownloadConverters
         DownloadEntity::class,
         ChunkEntity::class
     ],
-    version = 4
+    version = 5
 )
 @TypeConverters(DownloadConverters::class)
 abstract class DownloadDatabase : RoomDatabase() {
@@ -94,13 +94,25 @@ abstract class DownloadDatabase : RoomDatabase() {
         }
 
         /**
+         * v4 -> v5 (TurboDownloader 1.8.0): adds the nullable `destinationSubfolder` column.
+         * Existing rows get NULL, which means the `Download` root, so queued, paused and failed
+         * downloads saved by 1.7.x still finish exactly where they did before.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN destinationSubfolder TEXT")
+            }
+        }
+
+        /**
          * Every migration of this database, in order. Use [open] so every
-         * builder of [DB_NAME] stays in sync (v1 -> v2 -> v3 -> v4).
+         * builder of [DB_NAME] stays in sync (v1 -> v2 -> v3 -> v4 -> v5).
          */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
-            MIGRATION_3_4
+            MIGRATION_3_4,
+            MIGRATION_4_5
         )
 
         /**

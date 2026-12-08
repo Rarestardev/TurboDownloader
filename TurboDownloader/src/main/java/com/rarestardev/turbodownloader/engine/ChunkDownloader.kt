@@ -116,7 +116,8 @@ class ChunkDownloader(
             chunks = latestChunks,
             tempDir = tempDir,
             finalFileName = download.fileName,
-            mimeType = mimeType
+            mimeType = mimeType,
+            destinationSubfolder = download.destinationSubfolder
         ) ?: throw IOException("Merging chunks failed; partial files were kept for a retry")
     }
 

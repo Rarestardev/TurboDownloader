@@ -20,6 +20,7 @@ import com.rarestardev.turbodownloader.model.DownloadRequest
 import com.rarestardev.turbodownloader.model.DownloadSchedule
 import com.rarestardev.turbodownloader.model.ScheduleSignalRecord
 import com.rarestardev.turbodownloader.state.DownloadId
+import com.rarestardev.turbodownloader.utils.DestinationSubfolder
 import com.rarestardev.turbodownloader.utils.FormatUtils
 import com.rarestardev.turbodownloader.utils.NetworkMonitor
 import com.rarestardev.turbodownloader.utils.TurboConstants
@@ -82,11 +83,21 @@ class TurboDownloader private constructor(
      * A connected network that Android could not validate (captive-portal check blocked, as on
      * some Iranian ISPs) counts as connected; the transfer itself retries real failures.
      *
+     * @param destinationSubfolder optional folder inside the public `Download` folder (since
+     * 1.8.0), for example `"روناک فیلم/Silo"` → `Download/روناک فیلم/Silo/<fileName>`. Null or
+     * blank keeps the 1.7.0 behavior (the `Download` root). The value is always relative to
+     * `Download`: `\` becomes `/`, every segment is trimmed, empty segments are dropped and
+     * characters not allowed in folder names are replaced with `_`; Persian and other Unicode
+     * names are kept. An absolute path or a `..` segment is rejected and logged, and the file
+     * is saved in the `Download` root. The folder is stored with the download, so a queued,
+     * paused or failed download resumed later (even after the process was killed or the device
+     * restarted) still finishes in it. No extra storage permission is needed.
      * @return the new download id, or null when no network appeared in time.
      */
     suspend fun startDownload(
         url: String,
-        fileName: String? = null
+        fileName: String? = null,
+        destinationSubfolder: String? = null
     ): DownloadId? {
         val ext = extractExtension(url)
         val finalName = fileName ?: "file_${System.currentTimeMillis()}.$ext"
@@ -96,7 +107,8 @@ class TurboDownloader private constructor(
                 uri = url,
                 fileName = finalName,
                 threadCount = threadCount,
-                autoThreading = autoThreading
+                autoThreading = autoThreading,
+                destinationSubfolder = cleanSubfolder(destinationSubfolder, finalName)
             )
             return manager.enqueue(request)
         }
@@ -106,6 +118,13 @@ class TurboDownloader private constructor(
         )
         return null
     }
+
+    /** 1.7.0 signature, kept for binary compatibility. */
+    @Deprecated("Kept for binary compatibility with 1.7.0", level = DeprecationLevel.HIDDEN)
+    suspend fun startDownload(
+        url: String,
+        fileName: String? = null
+    ): DownloadId? = startDownload(url, fileName, null)
 
     /**
      * Starts several downloads at once, for example every episode of a season (since 1.7.0).
@@ -128,11 +147,15 @@ class TurboDownloader private constructor(
      *
      * File names: [BatchDownloadItem.fileName] when given, else the last path segment of the
      * URL (`.../S01E03.mkv` → `S01E03.mkv`), else `file_<time>_<position>.<ext>`. Names that
-     * repeat inside the batch get `_2`, `_3`, … so two links never write to the same file.
+     * repeat inside the batch (in the same destination folder) get `_2`, `_3`, … so two links
+     * never write to the same file.
      *
      * An empty list returns an empty result without waiting for a network. When no network
      * appears in time, nothing is saved and every valid link is rejected with
      * [BatchRejectReason.NO_NETWORK].
+     *
+     * Destination: each file goes to its [BatchDownloadItem.destinationSubfolder] inside the
+     * public `Download` folder, or to the `Download` root when it has none (since 1.8.0).
      *
      * @return one [BatchItemResult] per input item, in input order.
      */
@@ -166,6 +189,28 @@ class TurboDownloader private constructor(
         startDownloads(urls.map { BatchDownloadItem(it) })
 
     /**
+     * [startDownloads] with one folder for the whole batch (since 1.8.0), for example every
+     * episode of a season into `"روناک فیلم/Silo"`.
+     *
+     * @param destinationSubfolder folder inside the public `Download` folder used for every item
+     * whose own [BatchDownloadItem.destinationSubfolder] is null or blank; an item's own folder
+     * wins. Null keeps the per-item folders (or the `Download` root). Cleaned like the
+     * parameter of [startDownload].
+     */
+    suspend fun startDownloads(
+        items: List<BatchDownloadItem>,
+        destinationSubfolder: String?
+    ): BatchDownloadResult = startDownloads(withBatchSubfolder(items, destinationSubfolder))
+
+    /** [startDownloads] for plain URLs, all saved in [destinationSubfolder] (since 1.8.0). */
+    @JvmName("startDownloadsFromUrls")
+    suspend fun startDownloads(
+        urls: List<String>,
+        destinationSubfolder: String?
+    ): BatchDownloadResult =
+        startDownloads(urls.map { BatchDownloadItem(it, null, destinationSubfolder) })
+
+    /**
      * Batch form of [addToQueues] (since 1.7.0): saves every link in the queue and starts
      * none of them. They stay held exactly like [addToQueues] items until [resume] is called
      * for each id or an enabled schedule reaches its start time; then they run in list order
@@ -174,6 +219,9 @@ class TurboDownloader private constructor(
      * No network wait is made (as with [addToQueues]). Links are validated and named like
      * [startDownloads]; a row that cannot be saved is reported as
      * [BatchRejectReason.STORAGE_ERROR] while the others are still saved.
+     *
+     * Each item keeps its [BatchDownloadItem.destinationSubfolder] (since 1.8.0); it is saved
+     * with the row, so the file still lands there when the item is started later.
      *
      * @return one [BatchItemResult] per input item, in input order.
      */
@@ -192,6 +240,53 @@ class TurboDownloader private constructor(
     @JvmName("addAllToQueuesFromUrls")
     suspend fun addAllToQueues(urls: List<String>): BatchDownloadResult =
         addAllToQueues(urls.map { BatchDownloadItem(it) })
+
+    /**
+     * [addAllToQueues] with one folder for the whole batch (since 1.8.0). Same rules as
+     * [startDownloads] with `destinationSubfolder`: an item's own folder wins.
+     */
+    suspend fun addAllToQueues(
+        items: List<BatchDownloadItem>,
+        destinationSubfolder: String?
+    ): BatchDownloadResult = addAllToQueues(withBatchSubfolder(items, destinationSubfolder))
+
+    /** [addAllToQueues] for plain URLs, all saved in [destinationSubfolder] (since 1.8.0). */
+    @JvmName("addAllToQueuesFromUrls")
+    suspend fun addAllToQueues(
+        urls: List<String>,
+        destinationSubfolder: String?
+    ): BatchDownloadResult =
+        addAllToQueues(urls.map { BatchDownloadItem(it, null, destinationSubfolder) })
+
+    private fun withBatchSubfolder(
+        items: List<BatchDownloadItem>,
+        destinationSubfolder: String?
+    ): List<BatchDownloadItem> = items.map { item ->
+        if (item.destinationSubfolder.isNullOrBlank()) {
+            item.copy(destinationSubfolder = destinationSubfolder)
+        } else {
+            item
+        }
+    }
+
+    /**
+     * Cleans [raw] with [DestinationSubfolder] and logs when it was changed or rejected.
+     * @return the value stored with the download; null means the `Download` root.
+     */
+    private fun cleanSubfolder(raw: String?, fileName: String): String? {
+        val normalized = DestinationSubfolder.normalize(raw)
+        logSubfolderNote(normalized.note, normalized.value, fileName)
+        return normalized.value
+    }
+
+    private fun logSubfolderNote(note: String?, value: String?, fileName: String) {
+        if (note == null) return
+        Log.w(
+            TurboConstants.TURBO_DOWNLOADER_LOG,
+            "Destination subfolder of $fileName: $note; " +
+                (value?.let { "saving in Download/$it" } ?: "saving in the Download root")
+        )
+    }
 
     /**
      * Network wait shared by [startDownload] and [startDownloads]: up to
@@ -216,12 +311,16 @@ class TurboDownloader private constructor(
         return available
     }
 
-    private fun BatchRequestPlanner.Planned.Valid.toRequest() = DownloadRequest(
-        uri = url,
-        fileName = fileName,
-        threadCount = threadCount,
-        autoThreading = autoThreading
-    )
+    private fun BatchRequestPlanner.Planned.Valid.toRequest(): DownloadRequest {
+        logSubfolderNote(subfolderNote, destinationSubfolder, fileName)
+        return DownloadRequest(
+            uri = url,
+            fileName = fileName,
+            threadCount = threadCount,
+            autoThreading = autoThreading,
+            destinationSubfolder = destinationSubfolder
+        )
+    }
 
     private fun batchFallbackName(index: Int, extension: String): String {
         val base = "file_${System.currentTimeMillis()}_${index + 1}"
@@ -248,10 +347,15 @@ class TurboDownloader private constructor(
      * It stays held while scheduling is off, while a window is already open, and across
      * [reconcileSchedule]. It starts when [resume] is called and the window allows it,
      * or when an enabled schedule reaches its start time.
+     *
+     * @param destinationSubfolder optional folder inside the public `Download` folder (since
+     * 1.8.0), stored with the queued row; same rules as in [startDownload]. Null keeps the
+     * `Download` root.
      */
     suspend fun addToQueues(
         url: String,
-        fileName: String? = null
+        fileName: String? = null,
+        destinationSubfolder: String? = null
     ): DownloadId {
         val ext = extractExtension(url)
         val finalName = fileName ?: "file_${System.currentTimeMillis()}.$ext"
@@ -260,13 +364,21 @@ class TurboDownloader private constructor(
             uri = url,
             fileName = finalName,
             threadCount = threadCount,
-            autoThreading = autoThreading
+            autoThreading = autoThreading,
+            destinationSubfolder = cleanSubfolder(destinationSubfolder, finalName)
         )
 
         val downloadId = manager.addToQueue(request)
 
         return downloadId
     }
+
+    /** 1.7.0 signature, kept for binary compatibility. */
+    @Deprecated("Kept for binary compatibility with 1.7.0", level = DeprecationLevel.HIDDEN)
+    suspend fun addToQueues(
+        url: String,
+        fileName: String? = null
+    ): DownloadId = addToQueues(url, fileName, null)
 
     fun pause(id: DownloadId) = manager.pause(id)
 

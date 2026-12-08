@@ -180,4 +180,41 @@ class BatchRequestPlannerTest {
         assertFalse(result.allAccepted)
         assertTrue(BatchDownloadResult(emptyList()).allAccepted)
     }
+
+    @Test
+    fun destinationSubfolder_isCleanedPerItem_andNullByDefault() {
+        val result = plan(
+            BatchDownloadItem("https://a.example/1.mkv"),
+            BatchDownloadItem("https://a.example/2.mkv", null, " روناک فیلم \\ Silo/ "),
+            BatchDownloadItem("https://a.example/3.mkv", null, "../etc"),
+            BatchDownloadItem("https://a.example/4.mkv", null, "   ")
+        )
+        assertEquals(null, valid(result[0]).destinationSubfolder)
+        assertEquals("روناک فیلم/Silo", valid(result[1]).destinationSubfolder)
+        assertEquals(null, valid(result[2]).destinationSubfolder)
+        assertTrue(valid(result[2]).subfolderNote != null)
+        assertEquals(null, valid(result[3]).destinationSubfolder)
+    }
+
+    @Test
+    fun sameName_inDifferentFolders_isKept_butRepeatsInsideOneFolderAreNumbered() {
+        val result = plan(
+            BatchDownloadItem("https://a.example/s1/E01.mkv", null, "Show/S1"),
+            BatchDownloadItem("https://a.example/s2/E01.mkv", null, "Show/S2"),
+            BatchDownloadItem("https://a.example/s1b/E01.mkv", null, "show/s1"),
+            BatchDownloadItem("https://a.example/root/E01.mkv"),
+            BatchDownloadItem("https://a.example/root2/E01.mkv")
+        )
+        assertEquals(
+            listOf("E01.mkv", "E01.mkv", "E01_2.mkv", "E01.mkv", "E01_2.mkv"),
+            result.map { valid(it).fileName }
+        )
+    }
+
+    @Test
+    fun batchDownloadItem_twoArgumentCall_stillCompiles_andHasNoSubfolder() {
+        val item = BatchDownloadItem("https://a.example/x.mp4", "x.mp4")
+        assertEquals(null, item.destinationSubfolder)
+        assertEquals("x.mp4", item.fileName)
+    }
 }

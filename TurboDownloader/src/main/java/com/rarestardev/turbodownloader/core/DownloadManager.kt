@@ -1139,7 +1139,8 @@ class DownloadManager(
             chunkCount = actualThreadCount,
             status = DownloadStatus.QUEUED,
             etag = remote.etag,
-            lastModified = remote.lastModified
+            lastModified = remote.lastModified,
+            destinationSubfolder = request.destinationSubfolder
         )
 
         withContext(Dispatchers.IO) {
@@ -1268,7 +1269,8 @@ class DownloadManager(
             chunkCount = actualThreadCount,
             status = DownloadStatus.QUEUED,
             etag = remote.etag,
-            lastModified = remote.lastModified
+            lastModified = remote.lastModified,
+            destinationSubfolder = request.destinationSubfolder
         )
     }
 

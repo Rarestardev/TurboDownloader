@@ -69,7 +69,7 @@ Add dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev:TurboDownloader:1.7.0")
+    implementation("com.github.RareStarDev:TurboDownloader:1.8.0")
 }
 ```
 
@@ -77,7 +77,7 @@ With a version catalog (`gradle/libs.versions.toml`), only the version entry cha
 
 ```toml
 [versions]
-turbodownloader = "1.7.0"
+turbodownloader = "1.8.0"
 
 [libraries]
 turbodownloader = { module = "com.github.RareStarDev:TurboDownloader", version.ref = "turbodownloader" }
@@ -205,8 +205,51 @@ How a batch behaves:
 | Schedule | While a schedule window is closed the links are held as `QUEUED` and start when it opens, like a single `startDownload`. |
 | Invalid links | Blank (`BLANK_URL`), malformed or non-`http(s)` (`INVALID_URL`) and repeated (`DUPLICATE_URL`, the first copy is kept) links are skipped; the valid ones still start. |
 | Failures | A valid link that fails later (404, unreachable host) fails on its own like any download and frees its slot; it never stops the rest of the batch. |
-| File names | `fileName` when given, else the link's last path segment, else `file_<time>_<position>.<ext>`. Names that repeat inside a batch get `_2`, `_3`, … so two links never write to the same file. |
+| File names | `fileName` when given, else the link's last path segment, else `file_<time>_<position>.<ext>`. Names that repeat inside a batch (in the same folder) get `_2`, `_3`, … so two links never write to the same file. |
 | Empty list | Returns an empty result immediately. |
+
+---
+
+## Save into a subfolder of Download
+
+Since 1.8.0 a download can be saved in a folder inside the public `Download` folder instead
+of its root. Pass `destinationSubfolder`; leave it out (or pass `null`) to keep the file in
+the `Download` root exactly as before.
+
+```kotlin
+// -> Download/روناک فیلم/Silo/Silo.S01E01.mkv
+val id = downloader.startDownload(
+    url = "https://cdn.example.com/silo/Silo.S01E01.mkv",
+    fileName = "Silo.S01E01.mkv",
+    destinationSubfolder = "روناک فیلم/Silo"
+)
+
+// Held in the queue; it still lands in the folder when it is started later.
+downloader.addToQueues(
+    url = "https://cdn.example.com/silo/Silo.S01E02.mkv",
+    destinationSubfolder = "روناک فیلم/Silo"
+)
+
+// Batch: one folder per item...
+downloader.startDownloads(
+    listOf(
+        BatchDownloadItem("https://cdn.example.com/silo/s1/E01.mkv", destinationSubfolder = "روناک فیلم/Silo/S1"),
+        BatchDownloadItem("https://cdn.example.com/silo/s2/E01.mkv", destinationSubfolder = "روناک فیلم/Silo/S2")
+    )
+)
+
+// ...or one folder for the whole batch (an item's own folder wins).
+downloader.addAllToQueues(seasonUrls, destinationSubfolder = "روناک فیلم/Silo")
+```
+
+| Topic | Behavior |
+|-------|----------|
+| Where | Android 10+: MediaStore `RELATIVE_PATH = Download/<subfolder>`; MediaStore creates the folders. Android 9 and lower: the folders are created under the public Downloads directory with the existing `WRITE_EXTERNAL_STORAGE` permission. No new permission is needed. |
+| Path rules | Always relative to `Download`. `\` is treated as `/`, each segment is trimmed, empty and `.` segments are dropped, and `: * ? " < > \|` and control characters become `_`. Persian and other Unicode names (for example `روناک فیلم`) are kept. An absolute path (`/sdcard/...`, `C:\...`), a URL or a `..` segment is rejected: the file is saved in the `Download` root and a warning is logged with the `TURBO_DOWNLOADER_LOG` tag. |
+| Persistence | The folder is stored with the download (database v5). Queued, paused and failed downloads keep it across process death and reboots. Rows saved by 1.7.x migrate with no folder (the `Download` root). |
+| Name conflicts | Same as in the root: on Android 10+ MediaStore picks a free name (`name (1).ext`), below Android 10 the file is overwritten. Inside one batch, repeated names are numbered per folder (`_2`, `_3`, …). |
+| Folder cannot be created | The download is not lost: it is saved in the `Download` root and a warning is logged. |
+| Result | `DownloadState.Completed.fileUri` points to the file in its folder, so `removeDownloadFile(id, withFile = true)` deletes that file. |
 
 ---
 
@@ -439,6 +482,27 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 ## Changelog
 
 ### Unreleased
+
+### 1.8.0
+
+- Optional `destinationSubfolder` to save a download in a folder inside the public `Download`
+  folder (for example `روناک فیلم/Silo`): new parameter of `startDownload`, `addToQueues` and
+  `BatchDownloadItem`, plus `startDownloads(items / urls, destinationSubfolder)` and
+  `addAllToQueues(items / urls, destinationSubfolder)` for one folder per batch. Without it the
+  file is saved in the `Download` root as before. See
+  [Save into a subfolder of Download](#save-into-a-subfolder-of-download).
+- The folder is stored per download (database v4 -> v5, new nullable `destinationSubfolder`
+  column; existing rows keep the `Download` root), so queued and paused downloads still finish
+  in it after the process is killed or the device restarts.
+- Paths are cleaned (relative to `Download` only; absolute paths and `..` are rejected).
+  When the folder cannot be created, the file is saved in the `Download` root and a warning is
+  logged. No new permission.
+- Inside one batch, repeated file names are now numbered per folder; the same name in two
+  different folders is kept.
+- Source and binary compatible with 1.7.0: the 1.7.0 signatures of `startDownload`,
+  `addToQueues`, the `BatchDownloadItem` / `DownloadRequest` / `DownloadEntity` constructors and
+  `MergeChunksHelper.mergeChunkToDownloads` are kept. Only the generated `copy(...)` of these
+  data classes gained the new parameter.
 
 ### 1.7.0
 
