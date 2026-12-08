@@ -69,7 +69,7 @@ Add dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:1.6.4")
+    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:1.7.0")
 }
 ```
 
@@ -77,7 +77,7 @@ With a version catalog (`gradle/libs.versions.toml`), only the version entry cha
 
 ```toml
 [versions]
-turbodownloader = "1.6.4"
+turbodownloader = "1.7.0"
 
 [libraries]
 turbodownloader = { module = "com.github.RareStarDev.TurboDownloader:turbodownloader", version.ref = "turbodownloader" }
@@ -439,6 +439,8 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 ## Changelog
 
 ### Unreleased
+
+### 1.7.0
 
 - New batch API: `startDownloads(items)` and `addAllToQueues(items)` (also with plain URL lists).
   One network wait per batch, list order kept, per-link result (`BatchDownloadResult`), blank,
