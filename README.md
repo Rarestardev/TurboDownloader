@@ -27,6 +27,78 @@ TurboDownloader is an Android download manager library that helps applications d
 - **Custom destinations** — save files in subfolders of the public Download directory.
 - **Kotlin-first Builder API** — configure the manager with a small setup surface.
 
+## Architecture
+
+TurboDownloader separates the public integration API, download orchestration, transfer engine, persistence, and Android background execution. The diagram below shows the main path for a typical file download.
+
+```mermaid
+flowchart TD
+    A["Host Android App"] --> B["TurboDownloader API / Builder"]
+    B --> C["ChunkDownloadApi"]
+    C --> D["DownloadManager"]
+    D --> E["Room: DownloadDao"]
+    D --> F["ConcurrentTransferGate"]
+    F --> G["ChunkDownloader"]
+    G --> H["OkHttp"]
+    G --> I["Parallel byte-range chunks"]
+    I --> J["Temporary .part files"]
+    J --> K["MergeChunksHelper"]
+    K --> L["Final file in Download directory"]
+    D --> M["StateFlow: DownloadState"]
+    M --> A
+    D --> N["DownloadService"]
+    N --> O["Android notifications"]
+    P["Schedule receivers / scheduler"] --> D
+```
+
+### Main components
+
+| Component | Responsibility |
+|---|---|
+| `TurboDownloader` | Public Kotlin API and Builder. Accepts download requests and exposes controls, configuration, and observable state. |
+| `ChunkDownloadApi` | Provides the shared API/manager access used by the public facade. |
+| `DownloadManager` | Coordinates the queue, transfer jobs, pause/resume/cancel operations, retry behavior, scheduling gates, and published state. |
+| `ConcurrentTransferGate` | Limits how many files are actively transferring at the same time. |
+| `ChunkDownloader` | Retrieves remote file metadata, creates byte ranges, downloads chunks concurrently, validates responses, and triggers the merge. |
+| `DownloadDao` / Room | Persists download records, chunk progress, status, destination, and remote validators. |
+| `DownloadService` | Runs the Android background execution path and publishes download notifications. |
+| `DownloadScheduler` | Coordinates the optional one-time download window and its Android alarm/receiver integration. |
+
+### Two levels of concurrency
+
+TurboDownloader controls concurrency at two different levels:
+
+1. **File concurrency** — `maxConcurrentDownloads` is enforced by `ConcurrentTransferGate`. It determines how many separate files can transfer at once (currently 1–5).
+2. **Chunk concurrency** — `setThread(count)` determines how many byte-range chunks are requested concurrently for an individual file.
+
+For example, with two active files and eight chunks per file, the manager can run up to two file transfers, while each transfer coordinates its own chunk coroutines. The actual number of simultaneous network requests is also affected by the remaining chunks, server behavior, and available resources.
+
+### How a download moves through the system
+
+1. The host app submits a URL through the public `TurboDownloader` API.
+2. The manager validates and admits the request, then stores its download record in Room.
+3. The transfer gate decides when the file may start, considering the configured file-concurrency limit and optional schedule window.
+4. `ChunkDownloader` obtains remote metadata and divides a known file size into byte ranges.
+5. Chunk requests run on IO dispatchers using OkHttp. Each chunk writes to its own temporary `.part` file.
+6. Chunk progress is persisted in Room. The remote `ETag` / `Last-Modified` validators are used with range requests when resuming, where supported by the server.
+7. Once all chunks are complete, `MergeChunksHelper` combines them into the destination file. Temporary parts are removed only after a successful merge.
+8. The manager publishes state changes through `StateFlow`; the service uses those updates to maintain Android notifications, while the host app can collect them for its UI.
+
+### Pause, retry, and process recovery
+
+- **Pause:** active transfer jobs are stopped without deleting saved chunk data. The download remains resumable.
+- **Retry:** retryable failures follow the configured retry policy. Existing chunk data is retained so a retry can continue from saved progress.
+- **Resume validation:** range responses are checked before appending data. Stored validators help detect when the remote file has changed.
+- **Process recovery:** when the manager is recreated, downloads that were marked as running by the previous process are recovered as paused. The app can then resume them.
+- **Cancel:** the manager cancels the transfer and removes the associated temporary data according to the cancellation flow.
+
+### Design notes
+
+- Room is the source of persisted download and chunk metadata; temporary chunk files hold the actual partial bytes.
+- `StateFlow` provides a reactive snapshot of the manager's in-memory download states.
+- The Android service owns notification presentation and background execution integration; the library's manager owns transfer coordination.
+- Scheduling is an optional gate around queued work. It does not replace the transfer engine or the file/chunk concurrency controls.
+
 ## Demo
 
 The sample app included in `:app` is a dark Material 3 download manager. These screenshots are from a running Android emulator with real transfers.
