@@ -7,6 +7,7 @@ TurboDownloader supports resumable downloads, foreground service, download notif
 ---
 
 [![](https://jitpack.io/v/Rarestardev/TurboDownloader.svg)](https://jitpack.io/#Rarestardev/TurboDownloader)
+[![Android CI](https://github.com/Rarestardev/TurboDownloader/actions/workflows/android-ci.yml/badge.svg?branch=master)](https://github.com/Rarestardev/TurboDownloader/actions/workflows/android-ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ## ✨ Features
@@ -590,6 +591,21 @@ Library defaults are English (`values/strings.xml`). Persian translations ship i
 - Android API 24+
 - Kotlin
 - Jetpack
+
+## Build and tests
+
+The project uses JDK 17 and the Gradle wrapper included in this repository. Run these commands from the repository root:
+
+```bash
+./gradlew :turbodownloader:testDebugUnitTest
+./gradlew :app:testDebugUnitTest
+./gradlew :turbodownloader:assembleRelease
+./gradlew :app:assembleDebug
+```
+
+On Windows, use `gradlew.bat` instead of `./gradlew`. The GitHub Actions workflow runs the unit tests and assembles the library and sample app for pushes and pull requests targeting `master`.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and pull request guidelines.
 
 ---
 
