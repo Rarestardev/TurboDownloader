@@ -37,9 +37,8 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
-
+      # setup-android accepts the SDK licenses. Gradle can then download
+      # the exact compileSdk/build-tools packages required by the project.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
