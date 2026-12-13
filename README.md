@@ -225,6 +225,133 @@ Available states include:
 
 Collect the Flow with a lifecycle-aware approach appropriate for your UI (for example, `repeatOnLifecycle` in a View-based screen).
 
+## API reference
+
+This section summarizes the public integration points exposed by `TurboDownloader`. The examples use Kotlin.
+
+### Create and configure
+
+Create one manager with the Builder. The default chunk count is 4; values must be between 1 and 16.
+
+```kotlin
+val downloader = TurboDownloader.Builder(context)
+    .setThread(8)                    // chunks per file
+    .setAutoThreading(false)
+    .setShowFormatter(true)
+    .setRetryPolicy(RetryPolicy())  // default retry policy
+    .build()
+```
+
+| Builder method | Purpose |
+|---|---|
+| `setThread(count)` | Sets the chunk count for each file (1–16). |
+| `setAutoThreading(enabled)` | Enables or disables automatic thread selection. |
+| `setShowFormatter(enabled)` | Controls formatted speed and ETA values. |
+| `setRetryPolicy(policy)` | Sets the retry policy; use `RetryPolicy.NONE` to disable automatic retries. |
+| `enableSchedule(enabled)` | Optionally overrides the persisted scheduling-enabled setting when building. |
+
+### Single downloads and queue controls
+
+| API | Description |
+|---|---|
+| `startDownload(url, fileName?, destinationSubfolder?)` | Starts a download and returns a nullable `DownloadId`. It waits briefly for a usable network before enqueueing. |
+| `addToQueues(url, fileName?, destinationSubfolder?)` | Saves a download as queued without starting it; returns its `DownloadId`. |
+| `pause(id)` | Pauses an active download. |
+| `resume(id)` | Starts or continues a paused, queued, or failed download. |
+| `cancel(id)` | Cancels a download. |
+| `removeDownloadFile(id, withFile)` | Removes a completed download record and optionally its file. |
+| `downloadState()` | Exposes the current observable download-state stream. |
+| `getAllDownloads()` | Returns the stored download records. |
+| `queuedListDownload()` | Returns the queued download list. |
+| `release()` | Releases this manager instance's resources when it is no longer needed. |
+
+`startDownload`, `addToQueues`, `cancel`, and the batch submission methods are suspending functions and must be called from a coroutine.
+
+### Batch downloads
+
+Use `BatchDownloadItem` when you need to supply a custom file name or destination for each item.
+
+```kotlin
+val batch = listOf(
+    BatchDownloadItem(
+        url = "https://example.com/episode-01.mp4",
+        fileName = "episode-01.mp4",
+        destinationSubfolder = "My Series/Season 1"
+    ),
+    BatchDownloadItem(
+        url = "https://example.com/episode-02.mp4"
+    )
+)
+
+lifecycleScope.launch {
+    val result = downloader.startDownloads(batch)
+
+    result.accepted.forEach { item ->
+        Log.d("Downloads", "Accepted ${item.fileName}: ${item.id.value}")
+    }
+
+    result.rejected.forEach { item ->
+        Log.w("Downloads", "Rejected ${item.url}: ${item.reason}")
+    }
+}
+```
+
+| API / type | Description |
+|---|---|
+| `startDownloads(items)` | Submits a batch and starts accepted items. |
+| `startDownloads(urls)` | Batch overload for a list of URL strings. |
+| `addAllToQueues(items)` | Saves accepted batch items without starting them. |
+| `addAllToQueues(urls)` | Queue-only overload for URL strings. |
+| `BatchDownloadResult.accepted` | Accepted items, in input order. |
+| `BatchDownloadResult.rejected` | Rejected items and their reasons. |
+| `BatchDownloadResult.ids` | IDs for accepted items, in input order. |
+| `BatchDownloadResult.allAccepted` | True when no item was rejected. |
+
+A batch can also receive a shared `destinationSubfolder`; an item's own non-blank destination takes precedence. `maxConcurrentDownloads` controls simultaneous file transfers (1–5), while `setThread(count)` controls chunks within each file.
+
+Possible rejection reasons are `BLANK_URL`, `INVALID_URL`, `DUPLICATE_URL`, `NO_NETWORK`, and `STORAGE_ERROR`.
+
+### Download states and progress
+
+Collect `downloadState()` to observe state changes. Handle the sealed `DownloadState` variants:
+
+| Variant | Useful data |
+|---|---|
+| `Idle` | No active download state. |
+| `Queued` | `id` |
+| `Running` | `id`, `progress` |
+| `Paused` | `id`, `progress` |
+| `Completed` | `id`, `fileUri` |
+| `Failed` | `id`, `error` |
+| `Cancelled` | `id` |
+
+For running and paused items, `DownloadProgress` provides `totalBytes`, `downloadBytes`, `speedBytesPerSec`, `remainingTimeMillis`, `status`, and the calculated `percent`.
+
+### Scheduling
+
+Scheduling is optional and disabled by default unless an existing persisted setting or Builder override enables it.
+
+| API / property | Description |
+|---|---|
+| `scheduleEnabled` | Enables or disables enforcement of the saved schedule. |
+| `setSchedule(DownloadSchedule(startAtMillis, endAtMillis))` | Saves a one-time download window. |
+| `currentSchedule()` | Reads the saved schedule. |
+| `clearSchedule()` | Removes the saved schedule. |
+| `reconcileSchedule()` | Restores/re-arms the saved schedule; call on startup when scheduling is enabled. |
+| `lastScheduleSignal()` | Reads the most recent schedule signal record. |
+| `exactAlarmAccess()` | Checks exact-alarm access information for Android scheduling. |
+
+The schedule uses epoch milliseconds and does not repeat automatically. See [Scheduled downloads](#scheduled-downloads) for lifecycle and Android-version details.
+
+### Listeners and platform checks
+
+- `setNetworkConnectionListener(listener)`: receives callbacks while a start operation waits for network availability, when the network becomes available, or when the wait fails.
+- `setNotificationListener(listener)`: receives notification-click callbacks through `DownloadNotificationListener.onNotificationClick(downloadId)`.
+- `isNetworkAvailable()`: checks whether Android reports a usable default network with internet capability.
+- `hasNotificationPermission()`: checks whether notifications may be posted.
+- `isIgnoringBatteryOptimizations()`: checks the app's battery-optimization exemption status.
+- `appDetailsSettingsIntent()` and `batteryOptimizationListIntent()`: provide system settings intents for background-restriction guidance.
+
 ## Batch downloads
 
 Use `startDownloads(...)` to submit multiple files in one operation. Each accepted item gets its own ID, progress, notification, and pause/resume/cancel controls.
