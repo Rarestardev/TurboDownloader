@@ -40,6 +40,7 @@ TurboDownloader is an Android download manager library that helps applications d
 - [Changelog](#changelog)
 - [Roadmap](#roadmap)
 - [Contributing and support](#contributing-and-support)
+- [Used by](#used-by)
 - [License](#license)
 - [Author](#author)
 
@@ -607,6 +608,12 @@ Release notes for every version are in [CHANGELOG.md](CHANGELOG.md) and on the [
 - Report bugs and request features with the [issue templates](https://github.com/Rarestardev/TurboDownloader/issues/new/choose).
 - Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 - Everyone taking part in the project is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Used by
+
+TurboDownloader was developed for and is used in production by **Ertebat Gostaran Ronak** (<span dir="rtl">ارتباط گستران روناک</span>).
+
+- [RonakFilm](https://cafebazaar.ir/app/com.ronak.ronakfilm), the RonakFilm Android app on Cafe Bazaar
 
 ## License
 
