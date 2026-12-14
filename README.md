@@ -1,6 +1,10 @@
 # TurboDownloader
 
 <p align="center">
+  <img src="docs/images/social-preview.png" alt="TurboDownloader - high-performance Android download manager library" width="100%">
+</p>
+
+<p align="center">
   <strong>A resumable, multi-threaded download manager for Android.</strong><br/>
   Built with Kotlin for reliable downloads, persistent queues, and straightforward integration.
 </p>
