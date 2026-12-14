@@ -9,9 +9,35 @@
   <a href="https://jitpack.io/#Rarestardev/TurboDownloader"><img src="https://jitpack.io/v/Rarestardev/TurboDownloader.svg" alt="JitPack"></a>
   <a href="https://github.com/Rarestardev/TurboDownloader/actions/workflows/android-ci.yml"><img src="https://github.com/Rarestardev/TurboDownloader/actions/workflows/android-ci.yml/badge.svg?branch=master" alt="Android CI"></a>
   <a href="https://www.apache.org/licenses/LICENSE-2.0"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/minSdk-24-brightgreen.svg" alt="minSdk 24">
+  <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF.svg?logo=kotlin&logoColor=white" alt="Kotlin 2.4.21">
 </p>
 
 TurboDownloader is an Android download manager library that helps applications download files in parallel, manage download queues, recover interrupted transfers, and observe progress. It includes a foreground service, persistent download state, notifications, retry handling, batch operations, and optional one-time scheduling.
+
+## Table of contents
+
+- [Highlights](#highlights)
+- [Architecture](#architecture)
+- [Demo](#demo)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Observe download state](#observe-download-state)
+- [API reference](#api-reference)
+- [Batch downloads](#batch-downloads)
+- [Download to a subfolder](#download-to-a-subfolder)
+- [Retry and resume behavior](#retry-and-resume-behavior)
+- [Builder options](#builder-options)
+- [Scheduled downloads](#scheduled-downloads)
+- [Notifications](#notifications)
+- [Sample app](#sample-app)
+- [Build and test](#build-and-test)
+- [Changelog](#changelog)
+- [Roadmap](#roadmap)
+- [Contributing and support](#contributing-and-support)
+- [License](#license)
+- [Author](#author)
 
 ## Highlights
 
@@ -552,6 +578,12 @@ The GitHub Actions workflow runs the unit tests and assembles the library and sa
 
 For development setup and pull-request guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+Pushing a version tag (for example `1.8.1`) runs the Release workflow, which checks that the tag matches the version in `TurboDownloader/build.gradle.kts`, runs the library unit tests, and attaches the release AAR to the GitHub Release. JitPack builds the published artifact from the same tag.
+
+## Changelog
+
+Release notes for every version are in [CHANGELOG.md](CHANGELOG.md) and on the [GitHub Releases](https://github.com/Rarestardev/TurboDownloader/releases) page.
+
 ## Roadmap
 
 - [x] Download queue
@@ -564,6 +596,13 @@ For development setup and pull-request guidelines, see [CONTRIBUTING.md](CONTRIB
 - [ ] Download speed limiter
 - [ ] More customizable notifications
 - [ ] Jetpack Compose components
+
+## Contributing and support
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+- Report bugs and request features with the [issue templates](https://github.com/Rarestardev/TurboDownloader/issues/new/choose).
+- Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+- Everyone taking part in the project is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
