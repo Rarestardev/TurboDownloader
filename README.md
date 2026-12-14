@@ -38,6 +38,12 @@ listener callbacks and `String` ids). **1.8.0 remains the latest stable release.
   Android 17 (API 37) and Android 9 (API 28): 7 tests passed, 1 skipped.
 - Java interop verified by compiling and running `JavaUsageSample.java` and the Java tests.
 - Binary compatible with 1.8.0: no public members removed, 68 additions.
+- JitPack coordinates: the JitPack build of the `1.9.0-rc1` tag succeeded, and both module
+  coordinates resolve with Gradle:
+  `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0-rc1` (core) and
+  `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0-rc1` (torrent). The legacy
+  coordinate `com.github.RareStarDev:TurboDownloader:1.9.0-rc1` still resolves and pulls in both
+  modules (see [Installation](#installation)).
 
 **Not yet verified**
 
@@ -49,11 +55,6 @@ listener callbacks and `String` ids). **1.8.0 remains the latest stable release.
 - **Pause/resume test on API 37:** the 58 MB pause/resume instrumented test on API 37 timed out
   because of a slow network (about 87 KB/s). This was not a code failure; the same test passed on
   API 28.
-- **JitPack coordinates:** with two published modules, JitPack is expected to serve
-  `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0-rc1` and
-  `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0-rc1`. This is unconfirmed until
-  the `1.9.0-rc1` tag is built by JitPack. The current single-module coordinate is
-  `com.github.RareStarDev:TurboDownloader:<version>`.
 
 Feedback on any of these points is welcome in
 [GitHub issues](https://github.com/Rarestardev/TurboDownloader/issues).
@@ -263,37 +264,48 @@ dependencyResolutionManagement {
 
 ### 2. Add the dependency
 
-In your module-level `build.gradle.kts`:
+Replace `LatestVersion` with the version shown on the [JitPack badge](https://jitpack.io/#Rarestardev/TurboDownloader) at the top of this page.
+
+Since 1.9.0 the repository publishes two modules, and JitPack serves each one as
+`com.github.RareStarDev.TurboDownloader:<module>:<version>`. For the core library (HTTP downloads
+only), use `com.github.RareStarDev.TurboDownloader:turbodownloader`.
+
+Kotlin DSL, in your module-level `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev:TurboDownloader:1.8.0")
+    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader:LatestVersion")
 }
 ```
 
-> **1.8.0 is the latest stable release.** To try the release candidate 1.9.0-rc1, use the version
-> `1.9.0-rc1` instead.
+Groovy, in your module-level `build.gradle`:
 
-> **1.9.0-rc1 and later:** the repository publishes two modules, so JitPack is expected to serve each
-> one as `com.github.RareStarDev.TurboDownloader:<module>:<version>`. Use
-> `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0-rc1` for the core library only.
-> The short form `com.github.RareStarDev:TurboDownloader:1.9.0-rc1` should still work but pulls in every
-> module (core plus the torrent module without native code). These two-module coordinates are not
-> confirmed until the `1.9.0-rc1` tag is built by JitPack; see
-> [1.9.0-rc1 status / Known limitations](#190-rc1-status--known-limitations). For torrents see
-> [Torrent downloads](#torrent-downloads).
+```groovy
+dependencies {
+    implementation 'com.github.RareStarDev.TurboDownloader:turbodownloader:LatestVersion'
+}
+```
 
-Or use a version catalog:
+Version catalog (`gradle/libs.versions.toml`):
 
 ```toml
 [versions]
-turbodownloader = "1.8.0"
+turbodownloader = "LatestVersion"
 
 [libraries]
-turbodownloader = { module = "com.github.RareStarDev:TurboDownloader", version.ref = "turbodownloader" }
+turbodownloader = { module = "com.github.RareStarDev.TurboDownloader:turbodownloader", version.ref = "turbodownloader" }
 ```
 
+> **Legacy coordinate:** `com.github.RareStarDev:TurboDownloader:LatestVersion` still works, but since
+> 1.9.0 it pulls in **both** modules: the core library plus the torrent module (its Java code,
+> without the native libtorrent libraries). Apps that do not need torrents, such as apps upgrading
+> from 1.8.0, should switch to the core coordinate above. Versions up to 1.8.0 are published only
+> under the legacy coordinate, for example `com.github.RareStarDev:TurboDownloader:1.8.0`.
+> For torrents, see [Torrent downloads](#torrent-downloads).
+
 ## Quick start
+
+Code examples show Kotlin by default. Open the **☕ Java** block under an example to see the same step in Java.
 
 Create an instance of TurboDownloader:
 
@@ -303,6 +315,18 @@ val downloader = TurboDownloader.Builder(context)
     .setShowFormatter(true)
     .build()
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+TurboDownloader downloader = new TurboDownloader.Builder(context)
+        .setThread(8)
+        .setShowFormatter(true)
+        .build();
+```
+
+</details>
 
 Files are always saved in the public `Download` folder (optionally in a subfolder, see [Download to a subfolder](#download-to-a-subfolder)); there is no option to choose another directory.
 
@@ -317,6 +341,28 @@ lifecycleScope.launch {
 }
 ```
 
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+// startDownloadAsync completes with the id string, or null when no network appeared in time.
+// Its callbacks do not necessarily run on the main thread.
+downloader.startDownloadAsync("https://example.com/video.mp4", "video.mp4")
+        .thenAccept(downloadId -> {
+            if (downloadId == null) {
+                Log.d("App", "no network");
+            } else {
+                Log.d("App", "started " + downloadId);
+            }
+        })
+        .exceptionally(error -> {
+            Log.e("App", "start failed", error);
+            return null;
+        });
+```
+
+</details>
+
 > **Android 9 and lower (API 24–28):** the file is written with the `WRITE_EXTERNAL_STORAGE` permission, which the library declares but cannot request. Ask for it at runtime before downloading, for example with `ActivityCompat.requestPermissions`, and check it with `StoragePermissionChecker.hasStoragePermission(context)`. Without it the transfer finishes but the file cannot be saved; the download fails with a clear error and `resume(id)` saves it after the permission is granted, without downloading again. Android 10 and later need no storage permission.
 
 Control it using its ID:
@@ -327,11 +373,31 @@ downloader.resume(downloadId)
 downloader.cancel(downloadId)
 ```
 
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+downloader.pause(downloadId);
+downloader.resume(downloadId);
+downloader.cancelAsync(downloadId).thenRun(() -> Log.d("App", "cancelled " + downloadId));
+```
+
+</details>
+
 When the manager is no longer needed, release its resources:
 
 ```kotlin
 downloader.release()
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+downloader.release();
+```
+
+</details>
 
 > Keep the TurboDownloader instance available for as long as your screen or download-management component needs to interact with it. Persisted download records remain in the library database.
 
@@ -346,6 +412,22 @@ lifecycleScope.launch {
     }
 }
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+// Called on the main thread right away and on every change.
+DownloadStateListener listener = states -> {
+    // Update your UI with the latest download states.
+};
+downloader.addDownloadStateListener(listener);
+
+// Later, when it is no longer needed:
+downloader.removeDownloadStateListener(listener);
+```
+
+</details>
 
 Available states include:
 
@@ -376,6 +458,20 @@ val downloader = TurboDownloader.Builder(context)
     .setRetryPolicy(RetryPolicy())  // default retry policy
     .build()
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+TurboDownloader downloader = new TurboDownloader.Builder(context)
+        .setThread(8)                    // chunks per file
+        .setAutoThreading(false)
+        .setShowFormatter(true)
+        .setRetryPolicy(new RetryPolicy())  // default retry policy
+        .build();
+```
+
+</details>
 
 | Builder method | Purpose |
 |---|---|
@@ -433,6 +529,31 @@ lifecycleScope.launch {
     }
 }
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+List<BatchDownloadItem> batch = Arrays.asList(
+        new BatchDownloadItem(
+                "https://example.com/episode-01.mp4",
+                "episode-01.mp4",
+                "My Series/Season 1"),
+        new BatchDownloadItem("https://example.com/episode-02.mp4")
+);
+
+downloader.startDownloadsAsync(batch)
+        .thenAccept(result -> {
+            for (BatchItemResult.Accepted item : result.getAccepted()) {
+                Log.d("Downloads", "Accepted " + item.getFileName() + ": " + item.getIdValue());
+            }
+            for (BatchItemResult.Rejected item : result.getRejected()) {
+                Log.w("Downloads", "Rejected " + item.getUrl() + ": " + item.getReason());
+            }
+        });
+```
+
+</details>
 
 | API / type | Description |
 |---|---|
@@ -524,6 +645,35 @@ lifecycleScope.launch {
 }
 ```
 
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+// At most two files transfer at the same time (1..5).
+downloader.setMaxConcurrentDownloads(2);
+
+List<BatchDownloadItem> items = new ArrayList<>();
+for (int episode = 1; episode <= 10; episode++) {
+    String name = String.format(Locale.US, "S01E%02d.mkv", episode);
+    items.add(new BatchDownloadItem("https://cdn.example.com/season-1/" + name, name, null));
+}
+
+downloader.startDownloadsAsync(items)
+        .thenAccept(result -> {
+            for (BatchItemResult item : result.getItems()) {
+                if (item instanceof BatchItemResult.Accepted) {
+                    BatchItemResult.Accepted accepted = (BatchItemResult.Accepted) item;
+                    Log.d("Downloads", "Accepted: " + accepted.getIdValue());
+                } else if (item instanceof BatchItemResult.Rejected) {
+                    BatchItemResult.Rejected rejected = (BatchItemResult.Rejected) item;
+                    Log.w("Downloads", "Rejected: " + rejected.getUrl() + " - " + rejected.getReason());
+                }
+            }
+        });
+```
+
+</details>
+
 Plain URL lists are supported too:
 
 ```kotlin
@@ -534,6 +684,18 @@ val result = downloader.startDownloads(
     )
 )
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+downloader.startDownloadsFromUrlsAsync(Arrays.asList(
+                "https://cdn.example.com/video-1.mp4",
+                "https://cdn.example.com/video-2.mp4"))
+        .thenAccept(result -> Log.d("Downloads", "batch ids " + result.getIdValues()));
+```
+
+</details>
 
 To add items without starting them, use `addAllToQueues(...)`. A queued item can later be started with `resume(id)`, or by an enabled schedule when its window opens.
 
@@ -557,6 +719,18 @@ downloader.startDownload(
     destinationSubfolder = "My Series/Season 1"
 )
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+downloader.startDownloadAsync(
+        "https://cdn.example.com/series/episode-01.mkv",
+        "episode-01.mkv",
+        "My Series/Season 1");
+```
+
+</details>
 
 The resulting location is similar to:
 
@@ -618,6 +792,22 @@ downloader.setSchedule(
 )
 ```
 
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+TurboDownloader downloader = new TurboDownloader.Builder(context)
+        .setThread(8)
+        .build();
+
+// Enable scheduling on the live instance.
+downloader.setScheduleEnabled(true);
+
+downloader.setSchedule(new DownloadSchedule(startTimeMillis, endTimeMillis));
+```
+
+</details>
+
 Useful APIs:
 
 ```kotlin
@@ -627,6 +817,19 @@ val savedSchedule = downloader.currentSchedule()
 downloader.clearSchedule()
 downloader.reconcileSchedule()
 ```
+
+<details>
+<summary><b>☕ Java</b></summary>
+
+```java
+downloader.setScheduleEnabled(true);
+downloader.setSchedule(schedule);
+DownloadSchedule savedSchedule = downloader.currentSchedule();
+downloader.clearSchedule();
+downloader.reconcileSchedule();
+```
+
+</details>
 
 Important behavior:
 
@@ -673,13 +876,27 @@ The native libtorrent code is **opt-in**: add the module plus one native artifac
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0-rc1")
+    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:LatestVersion")
 
     // libtorrent native code, one artifact per ABI (pick the ones you ship)
     implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
     implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
     implementation("org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-39") // emulators
     implementation("org.libtorrent4j:libtorrent4j-android-x86:2.1.0-39")
+}
+```
+
+Groovy (`build.gradle`):
+
+```groovy
+dependencies {
+    implementation 'com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:LatestVersion'
+
+    // libtorrent native code, one artifact per ABI (pick the ones you ship)
+    implementation 'org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39'
+    implementation 'org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39'
+    implementation 'org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-39' // emulators
+    implementation 'org.libtorrent4j:libtorrent4j-android-x86:2.1.0-39'
 }
 ```
 
@@ -696,7 +913,7 @@ Size impact (libtorrent4j 2.1.0-39). Android stores the `.so` files uncompressed
 
 The Java part (`libtorrent4j`, 0.8 MB, pulled in by the module) is removed by R8 when the app never uses `TurboTorrent`.
 
-### Kotlin
+### Usage
 
 ```kotlin
 val torrent = TurboTorrent.Builder(context)
@@ -722,15 +939,35 @@ torrent.cancel(id)                          // stop and delete partial data
 torrent.remove(id, deleteFiles = false)     // forget a finished torrent (optionally delete its files)
 ```
 
-### Java
+<details>
+<summary><b>☕ Java</b></summary>
 
 ```java
-TurboTorrent torrent = new TurboTorrent.Builder(context).build();
-String id = torrent.addMagnet(magnet, "Torrents");
-torrent.addStateListener(states -> render(states.get(id)));   // main thread by default
-torrent.addTorrentUrlAsync("https://example.com/file.torrent")
-        .thenAccept(newId -> Log.d("App", "added " + newId));
+TurboTorrent torrent = new TurboTorrent.Builder(context)
+        .setDownloadRateLimit(0)          // bytes/s, 0 = unlimited
+        .setShowNotifications(true)       // foreground service + per-torrent notification
+        .build();                         // one engine per process
+
+String id = torrent.addMagnet("magnet:?xt=urn:btih:...", "Torrents");
+// or: torrent.addTorrentFile(file), torrent.addTorrentUri(uri), torrent.addTorrentBytes(bytes)
+// or: torrent.addTorrentUrlAsync("https://example.com/file.torrent")
+//             .thenAccept(newId -> Log.d("App", "added " + newId));
+
+torrent.addStateListener(states -> {       // main thread by default
+    TorrentState state = states.get(id);
+    if (state == null) return;
+    // state.getStatus(), getPercent(), getDownloadedBytes(), getTotalBytes(),
+    // getDownloadSpeedBytesPerSec(), getPeers(), getSeeds(), getRemainingTimeMillis(),
+    // getFiles(), getSavedFiles(), getError()
+});
+
+torrent.selectFiles(id, new int[]{0, 2});  // download only these files
+torrent.pause(id); torrent.resume(id);
+torrent.cancel(id);                        // stop and delete partial data
+torrent.remove(id, false);                 // forget a finished torrent (optionally delete its files)
 ```
+
+</details>
 
 ### Behavior
 
@@ -744,46 +981,16 @@ torrent.addTorrentUrlAsync("https://example.com/file.torrent")
 
 ## Java usage
 
-The core API is Kotlin-first, but since 1.9.0 (release candidate 1.9.0-rc1) every part of it can be used from Java:
+Every usage example above shows Kotlin by default; open **☕ Java** under it for the Java version.
+Since 1.9.0 (release candidate 1.9.0-rc1) the whole API can be used from Java:
 
-| Kotlin | Java |
-|---|---|
-| `suspend startDownload(...)` | `startDownloadAsync(url[, fileName[, subfolder]])` → `CompletableFuture<String>` (null = no network) |
-| `suspend addToQueues(...)` | `addToQueuesAsync(...)` |
-| `suspend startDownloads(items / urls)` | `startDownloadsAsync(items[, subfolder])`, `startDownloadsFromUrlsAsync(urls[, subfolder])` |
-| `suspend addAllToQueues(...)` | `addAllToQueuesAsync(...)`, `addAllToQueuesFromUrlsAsync(...)` |
-| `suspend cancel(id)` | `cancelAsync(String id)` |
-| `pause(DownloadId)`, `resume(DownloadId)`, `removeDownloadFile(DownloadId, ...)` | `pause(String)`, `resume(String)`, `removeDownloadFile(String, boolean)` |
-| `downloadState()` flow | `addDownloadStateListener(listener[, executor])`, `removeDownloadStateListener`, `getDownloadStates()` |
-| `setNotificationListener(DownloadNotificationListener)` | `setNotificationClickListener(id -> ...)` |
-| `state.id`, `result.ids` | `state.getIdValue()`, `state.getStatus()`, `result.getIdValues()`, `accepted.getIdValue()` |
+- **Setup:** add the JitPack repository and the core dependency as in [Installation](#installation), with Java 8 or later for lambdas. No core library desugaring is needed: `CompletableFuture` is available from API 24, the minimum SDK. (The sample app enables desugaring only because its schedule screen uses `java.time` on API 24-25.)
+- **CompletableFuture instead of suspend functions:** `startDownloadAsync`, `addToQueuesAsync`, `startDownloadsAsync`, `startDownloadsFromUrlsAsync`, `addAllToQueuesAsync`, `addAllToQueuesFromUrlsAsync` and `cancelAsync(String)` return a `CompletableFuture`; use `thenAccept` and `exceptionally`.
+- **String ids:** `pause(String)`, `resume(String)` and `removeDownloadFile(String, boolean)` take the id string returned by the `Async` methods.
+- **Listeners instead of flows:** `addDownloadStateListener(listener[, executor])`, `removeDownloadStateListener`, `getDownloadStates()`; `setNotificationClickListener(id -> ...)`. Read `state.getIdValue()`, `state.getStatus()`, `result.getIdValues()` and `accepted.getIdValue()`. Listeners run on the main thread unless you pass an `Executor`; `release()` stops them.
+- **Java constructors:** `new BatchDownloadItem(url)` and `new BatchDownloadItem(url, fileName, subfolder)` work from Java; the two-argument `(url, fileName)` constructor is not visible from Java. Default arguments have overloads such as `new RetryPolicy()`, `new RetryPolicy(3)`, `enableSchedule()` and `schedule.isActive()`; `RetryPolicy.getNONE()` is static. Kotlin `object` helpers are called through `INSTANCE`, for example `StoragePermissionChecker.INSTANCE.hasStoragePermission(context)`.
 
-Default arguments have Java overloads (`new RetryPolicy()`, `new RetryPolicy(3)`, `enableSchedule()`, `schedule.isActive()`, `new BatchDownloadItem(url)`), and `RetryPolicy.getNONE()` is static. Kotlin `object` helpers are called through `INSTANCE` (for example `FormatUtils.INSTANCE.formatSpeed(bytes)`, `StoragePermissionChecker.INSTANCE.hasStoragePermission(context)`); they stay non-static so apps built against 1.8.0 keep working.
-
-```java
-TurboDownloader downloader = new TurboDownloader.Builder(context)
-        .setThread(8)
-        .setRetryPolicy(new RetryPolicy(3))
-        .build();
-
-downloader.addDownloadStateListener(states -> {
-    for (DownloadState state : states.values()) {
-        if (state instanceof DownloadState.Running) {
-            int percent = ((DownloadState.Running) state).getProgress().getPercent();
-            Log.d("App", state.getIdValue() + " " + percent + "%");
-        } else if (state.getStatus() == DownloadStatus.COMPLETED) {
-            Uri uri = ((DownloadState.Completed) state).getFileUri();
-        }
-    }
-});
-
-downloader.startDownloadAsync("https://example.com/video.mp4", "video.mp4", "Movies")
-        .thenAccept(id -> {
-            if (id != null) downloader.pause(id);
-        });
-```
-
-Listeners run on the main thread unless you pass an `Executor`; `release()` stops them. A complete example is in [`JavaUsageSample.java`](app/src/main/java/com/rarestardev/sample/java/JavaUsageSample.java).
+A complete, compiled example is in [`JavaUsageSample.java`](app/src/main/java/com/rarestardev/sample/java/JavaUsageSample.java).
 
 ## Sample app
 
