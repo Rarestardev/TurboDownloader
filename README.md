@@ -22,6 +22,7 @@ TurboDownloader is an Android download manager library that helps applications d
 ## Table of contents
 
 - [Highlights](#highlights)
+- [Comparison](#comparison)
 - [Architecture](#architecture)
 - [Demo](#demo)
 - [Requirements](#requirements)
@@ -57,6 +58,51 @@ TurboDownloader is an Android download manager library that helps applications d
 - **Optional scheduler** — define a one-time download window.
 - **Custom destinations** — save files in subfolders of the public Download directory.
 - **Kotlin-first Builder API** — configure the manager with a small setup surface.
+
+## Comparison
+
+The table below compares TurboDownloader with Android's built-in `DownloadManager` system service and three open-source Android download manager libraries: Fetch, PRDownloader, and Ketch. Each cell is based on that project's own documentation or source code. ✅ means supported, ❌ means not supported or not documented, and ⚠️ Partial means supported with the limitation described in the footnote.
+
+| Feature | TurboDownloader | Android `DownloadManager` | [Fetch](https://github.com/tonyofrancis/Fetch) | [PRDownloader](https://github.com/MindorksOpenSource/PRDownloader) | [Ketch](https://github.com/khushpanchal/Ketch) |
+|---|---|---|---|---|---|
+| Language | Kotlin | Platform API (Java/Kotlin) | Kotlin | Java | Kotlin |
+| Multi-connection (chunked) download of one file | ✅ <sup>1</sup> | ❌ | ⚠️ Partial <sup>2</sup> | ❌ | ❌ |
+| Pause and resume | ✅ | ❌ <sup>3</sup> | ✅ | ✅ | ✅ |
+| Resume after app restart or process death | ✅ <sup>4</sup> | ✅ <sup>5</sup> | ✅ <sup>6</sup> | ⚠️ Partial <sup>7</sup> | ✅ <sup>8</sup> |
+| Automatic retry on failure | ✅ | ✅ | ⚠️ Partial <sup>9</sup> | ❌ | ❌ <sup>10</sup> |
+| Queue with a configurable concurrency limit | ✅ (1–5 files) | ❌ <sup>11</sup> | ✅ | ⚠️ Partial <sup>11</sup> | ❌ <sup>11</sup> |
+| Batch download API | ✅ | ❌ | ✅ | ❌ | ❌ |
+| Scheduled downloads | ✅ <sup>12</sup> | ❌ | ❌ | ❌ | ❌ |
+| Notifications | ✅ | ✅ (system) | ⚠️ Partial <sup>13</sup> | ❌ | ⚠️ Partial <sup>13</sup> |
+| Foreground service | ✅ | System-managed | ❌ | ❌ | ✅ (via WorkManager) |
+| Saves to public `Download`, including a custom subfolder | ✅ <sup>14</sup> | ✅ <sup>15</sup> | ⚠️ Partial <sup>16</sup> | ❌ <sup>17</sup> | ❌ <sup>17</sup> |
+| Progress observation | Kotlin `Flow` | Polling with `query()` | Listener callbacks <sup>18</sup> | Listener callbacks | Kotlin `Flow` |
+| Minimum SDK | 24 | 9 | 23 (since 3.5.0) | 14 | 21 |
+| License | Apache-2.0 | Part of Android | Apache-2.0 | Apache-2.0 | Apache-2.0 |
+| Distribution | JitPack | Built into Android | JitPack | JitPack | JitPack |
+| Latest release | 1.8.0 (Dec 8, 2026) | Updated with Android | 3.5.3 (Dec 13, 2026) <sup>19</sup> | 1.0.2 (Mar 5, 2025) | 2.0.6 (Jan 10, 2026) |
+
+1. `setThread(count)` sets 1–16 chunks per file (default 4). `setAutoThreading(enabled)` turns automatic chunk selection on or off.
+2. Fetch can split one file into slices that download in parallel, but only if the app configures its downloader with `Downloader.FileDownloaderType.PARALLEL`. The default is `SEQUENTIAL`.
+3. The public `DownloadManager` API has `enqueue`, `query`, and `remove`, but no pause or resume methods for apps.
+4. Download records and chunk progress are stored in Room. After process death, an interrupted download is restored as paused and can be resumed. With an enabled schedule window, the boot receiver re-arms the window after a reboot and downloads paused by the schedule can continue when it opens.
+5. The documentation states that `DownloadManager` retries downloads after failures, connectivity changes, and system reboots.
+6. Fetch stores downloads in a Room database. On startup it puts downloads that were in progress back in the queue, and it starts processing automatically by default (`autoStart`).
+7. Resume after the app is killed works only when the database is enabled with `PRDownloaderConfig.Builder.setDatabaseEnabled(true)`. It is disabled by default.
+8. Ketch runs downloads as WorkManager jobs, which WorkManager persists and reschedules. Its README says Ketch "guarantees the download irrespective of application state".
+9. Fetch retries a download when the network comes back (`retryOnNetworkGain`, on by default). Automatic retries after other failures are off by default (`autoRetryMaxAttempts` is 0) and must be enabled per request or globally.
+10. Ketch provides a manual `retry(id)` API, but it does not retry failed downloads automatically.
+11. These options offer no documented setting for how many files download at the same time. PRDownloader runs downloads on a thread pool sized from the number of CPU cores. Ketch leaves concurrency to WorkManager. `DownloadManager` is managed by the system.
+12. TurboDownloader supports an optional one-time download window (a start and end time). It does not repeat.
+13. Notifications are optional and off unless the app enables them: Fetch through `FetchConfiguration.Builder.setNotificationManager(...)`, and Ketch through `NotificationConfig(enabled = true)`.
+14. On Android 10 and later, files are written to the public `Download` directory through `MediaStore`, with an optional relative subfolder (`destinationSubfolder`). On Android 9 and earlier, folders are created under the public Downloads directory.
+15. `Request.setDestinationInExternalPublicDir(dirType, subPath)` saves to a public directory such as `Download`, and `subPath` can include subfolders.
+16. Fetch writes to the file path or `content://` URI that the app passes in the request. To save to public storage on Android 10 and later, the app creates the MediaStore or Storage Access Framework entry itself and passes its URI.
+17. The app passes a directory path, and the library writes the file there directly. There is no built-in MediaStore integration.
+18. Fetch also offers RxJava 2 streams through the optional `fetch2rx` module.
+19. 3.5.3 is the latest Git tag. The newest release listed on the GitHub Releases page is 3.4.1 (Dec 3, 2024).
+
+Last checked: December 2026. Sources: [Android `DownloadManager` reference](https://developer.android.com/reference/android/app/DownloadManager), [Fetch](https://github.com/tonyofrancis/Fetch), [PRDownloader](https://github.com/MindorksOpenSource/PRDownloader), and [Ketch](https://github.com/khushpanchal/Ketch). Libraries change over time, so check each project for its current features.
 
 ## Architecture
 
