@@ -53,7 +53,7 @@ jobs:
 
       - name: Upload release AAR
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: turbodownloader-release-aar
           path: TurboDownloader/build/outputs/aar/*-release.aar
@@ -62,7 +62,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-test-reports
           path: |
