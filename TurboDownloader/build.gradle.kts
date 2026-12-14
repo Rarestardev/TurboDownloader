@@ -51,7 +51,7 @@ mavenPublishing {
     coordinates(
         groupId = publishGroupId,
         artifactId = "turbodownloader",
-        version = "1.9.0" // keep in sync with the git tag used by JitPack and turbodownloader-torrent
+        version = "1.9.0-rc1" // keep in sync with the git tag used by JitPack and turbodownloader-torrent
     )
 
     // Central Portal credentials come only from the Gradle properties mavenCentralUsername /

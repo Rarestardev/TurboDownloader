@@ -19,8 +19,48 @@
 
 TurboDownloader is an Android download manager library that helps applications download files in parallel, manage download queues, recover interrupted transfers, and observe progress. It includes a foreground service, persistent download state, notifications, retry handling, batch operations, and optional one-time scheduling.
 
+> **Release candidate:** the 1.9.0 features (the optional torrent module and the Java-friendly API) are
+> available as **1.9.0-rc1**, which is not released yet. The latest stable release is still **1.8.0**.
+> See [1.9.0-rc1 status / Known limitations](#190-rc1-status--known-limitations).
+
+## 1.9.0-rc1 status / Known limitations
+
+1.9.0-rc1 is a release candidate for 1.9.0. It adds the optional
+[`turbodownloader-torrent`](#torrent-downloads) module (`TurboTorrent`, powered by libtorrent4j, with the
+native libraries opt-in per ABI) and the [Java-friendly API](#java-usage) (`CompletableFuture` methods,
+listener callbacks and `String` ids). **1.8.0 remains the latest stable release.**
+
+**Tested**
+
+- Unit tests: core 98, torrent module 22, sample app 8. All pass.
+- Android lint: 0 errors.
+- Torrent downloads verified with a local swarm (a seeder and a leecher running on the device) on
+  Android 17 (API 37) and Android 9 (API 28): 7 tests passed, 1 skipped.
+- Java interop verified by compiling and running `JavaUsageSample.java` and the Java tests.
+- Binary compatible with 1.8.0: no public members removed, 68 additions.
+
+**Not yet verified**
+
+- **Public internet torrents:** downloading from real public swarms over the internet has not been
+  tested, because the public tracker used for the test was not reachable from the test network. The
+  engine logic is the same one that passed with the local swarm. If you try a public magnet link or
+  `.torrent` file, please report the result in a
+  [GitHub issue](https://github.com/Rarestardev/TurboDownloader/issues).
+- **Pause/resume test on API 37:** the 58 MB pause/resume instrumented test on API 37 timed out
+  because of a slow network (about 87 KB/s). This was not a code failure; the same test passed on
+  API 28.
+- **JitPack coordinates:** with two published modules, JitPack is expected to serve
+  `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0-rc1` and
+  `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0-rc1`. This is unconfirmed until
+  the `1.9.0-rc1` tag is built by JitPack. The current single-module coordinate is
+  `com.github.RareStarDev:TurboDownloader:<version>`.
+
+Feedback on any of these points is welcome in
+[GitHub issues](https://github.com/Rarestardev/TurboDownloader/issues).
+
 ## Table of contents
 
+- [1.9.0-rc1 status / Known limitations](#190-rc1-status--known-limitations)
 - [Highlights](#highlights)
 - [Comparison](#comparison)
 - [Architecture](#architecture)
@@ -60,8 +100,8 @@ TurboDownloader is an Android download manager library that helps applications d
 - **Optional scheduler** — define a one-time download window.
 - **Custom destinations** — save files in subfolders of the public Download directory.
 - **Kotlin-first Builder API** — configure the manager with a small setup surface.
-- **Java-friendly** — `CompletableFuture` methods, listener callbacks and `String` ids for Java apps (since 1.9.0).
-- **Torrent downloads** — magnet links and `.torrent` files through the optional `turbodownloader-torrent` module (since 1.9.0).
+- **Java-friendly** — `CompletableFuture` methods, listener callbacks and `String` ids for Java apps (since 1.9.0, release candidate 1.9.0-rc1).
+- **Torrent downloads** — magnet links and `.torrent` files through the optional `turbodownloader-torrent` module (since 1.9.0, release candidate 1.9.0-rc1).
 
 ## Comparison
 
@@ -231,11 +271,16 @@ dependencies {
 }
 ```
 
-> **1.9.0 and later:** the repository publishes two modules, so JitPack serves each one as
-> `com.github.RareStarDev.TurboDownloader:<module>:<version>`. Use
-> `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0` for the core library only.
-> The short form `com.github.RareStarDev:TurboDownloader:1.9.0` still works but pulls in every
-> module (core plus the torrent module without native code). For torrents see
+> **1.8.0 is the latest stable release.** To try the release candidate 1.9.0-rc1, use the version
+> `1.9.0-rc1` instead.
+
+> **1.9.0-rc1 and later:** the repository publishes two modules, so JitPack is expected to serve each
+> one as `com.github.RareStarDev.TurboDownloader:<module>:<version>`. Use
+> `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0-rc1` for the core library only.
+> The short form `com.github.RareStarDev:TurboDownloader:1.9.0-rc1` should still work but pulls in every
+> module (core plus the torrent module without native code). These two-module coordinates are not
+> confirmed until the `1.9.0-rc1` tag is built by JitPack; see
+> [1.9.0-rc1 status / Known limitations](#190-rc1-status--known-limitations). For torrents see
 > [Torrent downloads](#torrent-downloads).
 
 Or use a version catalog:
@@ -620,7 +665,7 @@ Running notifications can show downloaded size, total size, transfer speed, and 
 
 ## Torrent downloads
 
-Since 1.9.0 the optional `turbodownloader-torrent` module downloads magnet links and `.torrent` files with [libtorrent4j](https://github.com/aldenml/libtorrent4j) 2.1.0-39 (libtorrent 2.x, MIT). It is a separate artifact, so apps that only download over HTTP do not pay for it. It does not depend on the core module and can be used on its own.
+Since 1.9.0 (release candidate 1.9.0-rc1) the optional `turbodownloader-torrent` module downloads magnet links and `.torrent` files with [libtorrent4j](https://github.com/aldenml/libtorrent4j) 2.1.0-39 (libtorrent 2.x, MIT). It is a separate artifact, so apps that only download over HTTP do not pay for it. It does not depend on the core module and can be used on its own.
 
 ### Install
 
@@ -628,7 +673,7 @@ The native libtorrent code is **opt-in**: add the module plus one native artifac
 
 ```kotlin
 dependencies {
-    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0")
+    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0-rc1")
 
     // libtorrent native code, one artifact per ABI (pick the ones you ship)
     implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
@@ -699,7 +744,7 @@ torrent.addTorrentUrlAsync("https://example.com/file.torrent")
 
 ## Java usage
 
-The core API is Kotlin-first, but since 1.9.0 every part of it can be used from Java:
+The core API is Kotlin-first, but since 1.9.0 (release candidate 1.9.0-rc1) every part of it can be used from Java:
 
 | Kotlin | Java |
 |---|---|

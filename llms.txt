@@ -6,7 +6,7 @@ Install from JitPack:
 
 - Repository: `maven { url = uri("https://jitpack.io") }`
 - Dependency: `implementation("com.github.RareStarDev:TurboDownloader:1.8.0")`
-- From 1.9.0 (not released yet) the repo has two modules: core `com.github.RareStarDev.TurboDownloader:turbodownloader:<version>` and torrent `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:<version>` plus native libs `org.libtorrent4j:libtorrent4j-android-<arm64|arm|x86_64|x86>:2.1.0-39` (opt-in, one per ABI).
+- Release candidate 1.9.0-rc1 (1.9.0, not released yet): see "1.9.0-rc1 status / Known limitations" in the README. From 1.9.0 the repo has two modules: core `com.github.RareStarDev.TurboDownloader:turbodownloader:<version>` and torrent `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:<version>` plus native libs `org.libtorrent4j:libtorrent4j-android-<arm64|arm|x86_64|x86>:2.1.0-39` (opt-in, one per ABI).
 - Maven Central (`io.github.rarestardev:turbodownloader`) is prepared but not published yet; do not use it until it is announced in the README.
 
 Key API (package `com.rarestardev.turbodownloader`):

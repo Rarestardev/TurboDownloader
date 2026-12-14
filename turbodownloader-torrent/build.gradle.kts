@@ -51,7 +51,7 @@ mavenPublishing {
     coordinates(
         groupId = publishGroupId,
         artifactId = "turbodownloader-torrent",
-        version = "1.9.0" // keep in sync with TurboDownloader/build.gradle.kts
+        version = "1.9.0-rc1" // keep in sync with TurboDownloader/build.gradle.kts
     )
 
     publishToMavenCentral(automaticRelease = false)

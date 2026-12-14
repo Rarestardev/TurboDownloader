@@ -7,8 +7,10 @@ older than 1.6.0 were not kept in the README; see the
 
 ## Unreleased
 
-Planned as 1.9.0: the build files already say 1.9.0, but nothing here is tagged or published
-yet. Source and binary compatible with 1.8.0 (only additions to the public API).
+Planned as 1.9.0, published first as the release candidate 1.9.0-rc1: the build
+files already say 1.9.0-rc1, but nothing here is tagged or published yet. Source and binary compatible with 1.8.0 (only additions to the public API). See
+[1.9.0-rc1 status / Known limitations](README.md#190-rc1-status--known-limitations) in the README for
+what has and has not been verified.
 
 ### Added
 
