@@ -44,6 +44,7 @@ If a change affects database entities, migrations, download recovery, scheduling
 - Describe externally visible behavior changes and any migration or compatibility impact.
 - Add tests for bug fixes and new behavior where practical.
 - Update the README or other documentation when public APIs or setup steps change.
+- Add a user-visible change to [CHANGELOG.md](CHANGELOG.md) under the new version heading.
 - Include relevant test results in the pull request description.
 - Do not commit generated build output, local IDE state, signing files, credentials, or machine-specific configuration.
 
@@ -56,6 +57,10 @@ TurboDownloader is distributed as an Android library. Treat public APIs as compa
 - Keep dependency coordinates, release tags, and published version information consistent.
 - Never change database schema or migration behavior without covering the change with migration tests.
 
+## Security
+
+Do not report security vulnerabilities in public issues or pull requests. Follow [SECURITY.md](SECURITY.md) instead.
+
 ## Code of conduct
 
-Be respectful, constructive, and welcoming in issues and code reviews. Focus feedback on the code and the problem being solved.
+This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). Be respectful, constructive, and welcoming in issues and code reviews, and focus feedback on the code and the problem being solved.

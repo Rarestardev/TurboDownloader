@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Rarestardev/TurboDownloader/security/policy
+    about: Please do not open a public issue for security problems. Follow the security policy.
+  - name: Usage documentation
+    url: https://github.com/Rarestardev/TurboDownloader#readme
+    about: Check the README for installation, the API reference, and examples before opening an issue.

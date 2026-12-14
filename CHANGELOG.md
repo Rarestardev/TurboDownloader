@@ -1,0 +1,106 @@
+# Changelog
+
+All notable changes to TurboDownloader are documented in this file. Versions match the git tags
+and the JitPack version (`com.github.RareStarDev:TurboDownloader:<version>`). Entries for versions
+older than 1.6.0 were not kept in the README; see the
+[GitHub releases and tags](https://github.com/Rarestardev/TurboDownloader/releases) for those.
+
+## 1.8.0
+
+- Optional `destinationSubfolder` to save a download in a folder inside the public `Download`
+  folder (for example `روناک فیلم/Silo`): new parameter of `startDownload`, `addToQueues` and
+  `BatchDownloadItem`, plus `startDownloads(items / urls, destinationSubfolder)` and
+  `addAllToQueues(items / urls, destinationSubfolder)` for one folder per batch. Without it the
+  file is saved in the `Download` root as before. See
+  [Save into a subfolder of Download](README.md#download-to-a-subfolder).
+- The folder is stored per download (database v4 -> v5, new nullable `destinationSubfolder`
+  column; existing rows keep the `Download` root), so queued and paused downloads still finish
+  in it after the process is killed or the device restarts.
+- Paths are cleaned (relative to `Download` only; absolute paths and `..` are rejected).
+  When the folder cannot be created, the file is saved in the `Download` root and a warning is
+  logged. No new permission.
+- Inside one batch, repeated file names are now numbered per folder; the same name in two
+  different folders is kept.
+- Source and binary compatible with 1.7.0: the 1.7.0 signatures of `startDownload`,
+  `addToQueues`, the `BatchDownloadItem` / `DownloadRequest` / `DownloadEntity` constructors and
+  `MergeChunksHelper.mergeChunkToDownloads` are kept. Only the generated `copy(...)` of these
+  data classes gained the new parameter.
+
+## 1.7.0
+
+- New batch API: `startDownloads(items)` and `addAllToQueues(items)` (also with plain URL lists).
+  One network wait per batch, list order kept, per-link result (`BatchDownloadResult`), blank,
+  malformed and duplicate links skipped, unique file names. See
+  [Batch downloads](README.md#batch-downloads).
+- The sample app accepts several links, one per line.
+
+## 1.6.4
+
+- The project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+
+**Notifications**
+
+- User-visible notification text no longer includes the library name. The foreground-service notification title is the host app's launcher label (or `turbo_notification_service_title` if the host sets a non-empty override). The body is the neutral `turbo_notification_service_text` ("Downloading…"). Defaults are English in `values/strings.xml`, with Persian translations in `values-fa`. The channel id is unchanged (`turbodownloader_channel`); the visible channel name and description are `turbo_notification_channel_name` and `turbo_notification_channel_description`, and are refreshed when the channel is re-created. Paused, completed, and failed titles are also string resources so hosts can override them.
+
+**Sample app**
+
+- The `:app` sample is now a dark Material 3 download manager: filter chips (All / Active / Queued / Completed / Failed), download cards with size, speed, and ETA, an add-URL sheet (start now or queue), a settings sheet for max concurrent downloads and notification permission, and the existing schedule screen plus battery-optimization helpers. Screenshots: [docs/screenshots](docs/screenshots).
+
+**Scheduled downloads**
+
+- A download interrupted mid-window by process death is now paused with `PauseReason.SCHEDULE` (not a manual pause) and resumes when that window is applied again. A download the user paused stays manual. No Room migration: the existing `pauseReason` column is used.
+- Past-due windows: if the process comes back while the window is still open, work starts immediately (or after a short delay from boot). If the window has already ended, it is cleared, scheduling stays enabled, and nothing is started. A normal end alarm still pauses transfers and keeps the window until `clearSchedule()`.
+- A scheduled start waits for a network with `NetworkMonitor`, the same way `startDownload` does.
+- On Android 12+ the library checks `canScheduleExactAlarms()` and falls back to `setAndAllowWhileIdle` when exact alarms are not allowed. `exactAlarmAccess().settingsIntent` opens `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`. A `ForegroundServiceStartNotAllowedException` posts a tappable notification and is retried from `reconcileSchedule()` or after the exact-alarm permission changes (`ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`).
+- Alarms are re-armed after `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, and `TIMEZONE_CHANGED`.
+- Android 15+ `dataSync` timeout: `Service.onTimeout` pauses and saves transfers, shows a notification, and stops the service so the process is not killed. Opening the app (or tapping the notice) can resume them.
+- `OemBackgroundRestrictions` and `TurboDownloader` helpers point the user to app settings and the battery-optimization list (MIUI Autostart has no public intent). Force-stop still cannot be worked around.
+- Public API is backward compatible. New APIs: `isIgnoringBatteryOptimizations()`, `appDetailsSettingsIntent()`, `batteryOptimizationListIntent()`, and the existing `exactAlarmAccess()` / `hasNotificationPermission()`.
+
+## 1.6.3
+
+- The `1.6.3` tag was first created on `fc92062`, which does not include the notification-text fix. It was later moved onto `29e2e2f`. JitPack may still serve a cached build of the first `1.6.3`. Depend on `1.6.4` for the notification, scheduling, and sample-app changes.
+
+## 1.6.2
+
+**Fixed**
+
+- Opening `chunk_downloads.db` no longer crashes hosts that still have database version 1 (TurboDownloader 1.2.1–1.2.3) or 2 (1.4.0). 1.6.1 only registered `MIGRATION_2_3` and `MIGRATION_3_4`, so Room failed with "A migration from 1 to 4 was required but not found." `MIGRATION_1_2` is now included: it rebuilds `downloads` so `status` is TEXT (`DownloadStatus` name), mapping any leftover integer ordinals (`0`..`6`). `MIGRATION_2_3` and `MIGRATION_3_4` are unchanged. Existing in-flight downloads are kept.
+- Both internal database builders go through `DownloadDatabase.open()`, which also sets `fallbackToDestructiveMigration(true)` and `fallbackToDestructiveMigrationOnDowngrade(true)` as a last resort. This database only holds resumable chunk state; dropping it loses in-flight resume data, not finished files.
+- JitPack no longer publishes two modules that differ only by case. `artifactId` is now `turbodownloader`, matching `include(":turbodownloader")`. Depend on `com.github.RareStarDev:TurboDownloader:1.6.2`.
+
+**Migration notes**
+
+- Hosts upgrading from 1.2.1 can keep unfinished downloads: Room applies 1 → 2 → 3 → 4. Hosts only change the dependency version, for example `turbodownloader = "1.6.2"` in `gradle/libs.versions.toml`.
+- No API was removed.
+
+## 1.6.0
+
+**Fixed**
+
+- A failed download no longer starts again from zero. The "full restart" retry that deleted the chunks and reset progress was removed. Every retry and resume continues from Room, the `.part` files and an HTTP `Range` request.
+- One temp folder path, `filesDir/{downloadId}_tmp`, is now used everywhere. Before, cancel, release, failure cleanup and `removeDownloadFile` deleted the wrong folders (`filesDir/chunks_{id}`, `cacheDir/{id}_tmp`), so real temp data leaked, and failure cleanup could remove the wrong data.
+- `.part` files and chunk rows are deleted only after a cancel or a successful merge. Merging no longer deletes a part before the whole file is written.
+- A chunk is completed only when its full length is on disk. A short body is resumed instead of being accepted.
+- Cancel waits for the transfer to stop and frees its concurrency slot.
+- Coroutine cancellation is no longer counted as a download failure.
+- A failed HEAD request (no route, DNS, TLS, cleartext blocked by the network security policy, a server that rejects HEAD) no longer crashes the host app from `startDownload`, and no longer throws from `addToQueues`. The download is saved with an unknown size, and the size, `ETag` and `Last-Modified` are looked up again when the transfer starts, inside the normal retry loop. If that keeps failing the download ends as `FAILED` with a Resume button. A malformed URL fails at once without retries.
+- The chunk count is never larger than the file size, so a tiny file no longer gets empty chunks.
+- `startDownload` no longer opens a TCP connection to `8.8.8.8:53` to test the connection. That host can be filtered, and then a start waited about 25 s and silently gave up while the device was online. It now reads the default network from `ConnectivityManager`: `NET_CAPABILITY_INTERNET` (and not suspended) is enough. `NET_CAPABILITY_VALIDATED` is not required, because Android validates through Google's captive-portal check, which is blocked on some networks (for example several Iranian ISPs), so a working connection can stay unvalidated. Without a network, `startDownload` waits for one with a `NetworkCallback` (up to 4 × 5 s, `onRetry` before each wait) and starts the moment it appears; otherwise it calls `onInternetFailed()` and returns `null`.
+
+**Added**
+
+- `206` check on resumed requests, `ETag`/`Last-Modified` storage and an `If-Range` header. See [Retries and resuming](README.md#retry-and-resume-behavior).
+- `RetryPolicy` with exponential backoff, cap and jitter, set with `Builder.setRetryPolicy(...)`. Default: 5 attempts, 2s → 60s, ±20%.
+- `RangeNotSupportedException` and `RemoteFileChangedException` (both `NonRetryableDownloadException`).
+- Recovery after process death: downloads left `RUNNING` become `PAUSED`, ready to resume.
+- Notifications: Cancel on running and paused downloads, and Resume and Cancel on failed downloads. Labels are string resources.
+- Running notification shows downloaded size / total size • speed (plus time left). Paused shows percent • downloaded / total. Unknown total sizes are handled. Updates are limited to about one per second.
+- `TurboDownloader.isNetworkAvailable()`: the same `ConnectivityManager` check, for host apps. The library manifest now declares `ACCESS_NETWORK_STATE` (a normal permission, granted at install).
+- `FormatUtils.formatBytes`, `formatBytesPerSecond` and `formatProgressBytes`, and a smoothed `SpeedCalculator` (EMA) behind `DownloadProgress.speedBytesPerSec` and `remainingTimeMillis`.
+
+**Migration notes**
+
+- Room database `chunk_downloads.db` goes from version 3 to 4 with `MIGRATION_3_4`, which adds the nullable `etag` and `lastModified` columns to `downloads`. Existing downloads are kept. No destructive fallback is used. Both internal database builders register `DownloadDatabase.ALL_MIGRATIONS`.
+- No API was removed. `Builder.setRetryPolicy` is optional. Host apps only change the dependency version, for example `turbodownloader = "1.6.0"` in `gradle/libs.versions.toml`.
+- Behavior changes: automatic retries default to 5 attempts (was 3) and resume instead of restarting. A download that was running when the process was killed comes back paused and is not restarted by a schedule window.
