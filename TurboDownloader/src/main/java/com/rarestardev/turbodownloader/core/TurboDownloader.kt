@@ -8,8 +8,11 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.rarestardev.turbodownloader.api.ChunkDownloadApi
 import com.rarestardev.turbodownloader.listener.DownloadNotificationListener
+import com.rarestardev.turbodownloader.listener.DownloadStateListener
+import com.rarestardev.turbodownloader.listener.NotificationClickListener
 import com.rarestardev.turbodownloader.listener.NetworkConnectionListener
 import com.rarestardev.turbodownloader.listener.ScheduledQueueFinishedListener
 import com.rarestardev.turbodownloader.model.BatchDownloadItem
@@ -20,11 +23,21 @@ import com.rarestardev.turbodownloader.model.DownloadRequest
 import com.rarestardev.turbodownloader.model.DownloadSchedule
 import com.rarestardev.turbodownloader.model.ScheduleSignalRecord
 import com.rarestardev.turbodownloader.state.DownloadId
+import com.rarestardev.turbodownloader.state.DownloadState
 import com.rarestardev.turbodownloader.utils.DestinationSubfolder
 import com.rarestardev.turbodownloader.utils.FormatUtils
 import com.rarestardev.turbodownloader.utils.NetworkMonitor
 import com.rarestardev.turbodownloader.utils.TurboConstants
 import com.rarestardev.turbodownloader.utils.OemBackgroundRestrictions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.future.future
+import kotlinx.coroutines.launch
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 
 /**
  * Public entry point of the library: a resumable, multi-threaded download manager.
@@ -46,6 +59,21 @@ import com.rarestardev.turbodownloader.utils.OemBackgroundRestrictions
  * folder (optionally in a `destinationSubfolder`): through MediaStore on Android 10 and later,
  * and with the `WRITE_EXTERNAL_STORAGE` permission, which the host app must request, below
  * Android 10. Observe progress with [downloadState].
+ *
+ * ## Java
+ *
+ * Every suspend function has a `CompletableFuture` twin ending in `Async` (for example
+ * [startDownloadAsync]), [addDownloadStateListener] replaces the [downloadState] flow, the
+ * `String` overloads of [pause], [resume] and [removeDownloadFile] take the id string returned
+ * by the async methods, and [setNotificationClickListener] replaces
+ * [setNotificationListener]:
+ *
+ * ```java
+ * TurboDownloader downloader = new TurboDownloader.Builder(context).setThread(8).build();
+ * downloader.addDownloadStateListener(states -> render(states));
+ * downloader.startDownloadAsync("https://example.com/video.mp4", "video.mp4")
+ *     .thenAccept(id -> Log.d("App", "started " + id));
+ * ```
  */
 class TurboDownloader private constructor(
     private val context: Context,
@@ -74,14 +102,17 @@ class TurboDownloader private constructor(
     }
 
     /**
-     * Has no effect: torrent downloads are not implemented.
+     * Has no effect: this class does not download torrents.
      *
-     * Setting it to true only marks the placeholder [TorrentManager] as initialized. The
-     * property stays for binary compatibility and will be removed in the next major version.
+     * Setting it to true only marks the placeholder [TorrentManager] as initialized. Since 1.9.0
+     * torrents (magnet links and `.torrent` files) are downloaded by
+     * `com.rarestardev.turbodownloader.torrent.TurboTorrent` in the optional
+     * `turbodownloader-torrent` module. The property stays for binary compatibility and will be
+     * removed in the next major version.
      */
     @Deprecated(
-        message = "Torrent downloads are not implemented. This flag has no effect and will be " +
-            "removed in the next major version."
+        message = "This flag has no effect. Use TurboTorrent from the turbodownloader-torrent " +
+            "module (since 1.9.0). It will be removed in the next major version."
     )
     var enableTorrent: Boolean = false
         set(value) {
@@ -445,13 +476,153 @@ class TurboDownloader private constructor(
      * instance is no longer needed (for example in `onDestroy`). Downloads keep running in the
      * foreground service; the shared manager stays usable by other instances.
      */
-    fun release() = manager.release()
+    fun release() {
+        // Since 1.9.0 also stops the listeners added with addDownloadStateListener.
+        stateListeners.values.forEach { it.cancel() }
+        stateListeners.clear()
+        manager.release()
+    }
 
     /**
      * Live state of every known download, keyed by [DownloadId]. Collect it to update the UI.
-     * The map is empty until a download is started or restored.
+     * The map is empty until a download is started or restored. From Java use
+     * [addDownloadStateListener] or [getDownloadStates].
      */
     fun downloadState() = manager.state
+
+    // ---- Java interop (since 1.9.0) -------------------------------------------------------
+
+    /** Runs the `CompletableFuture` wrappers; one per instance, never cancelled. */
+    private val javaScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val stateListeners = ConcurrentHashMap<DownloadStateListener, Job>()
+
+    /**
+     * [pause] for the id string returned by [startDownloadAsync] and the other Java methods
+     * (since 1.9.0). An unknown id is ignored.
+     */
+    fun pause(id: String) = manager.pause(DownloadId(id))
+
+    /** [resume] for an id string (since 1.9.0). An unknown id is ignored. */
+    fun resume(id: String) = manager.resume(DownloadId(id))
+
+    /** [removeDownloadFile] for an id string (since 1.9.0); same rules. */
+    fun removeDownloadFile(id: String, withFile: Boolean) =
+        manager.removeCompleted(DownloadId(id), withFile)
+
+    /**
+     * Snapshot of [downloadState] keyed by the id string (since 1.9.0), in the same order.
+     * Read `DownloadState.status` and `DownloadState.idValue` on each value.
+     */
+    fun getDownloadStates(): Map<String, DownloadState> =
+        manager.state.value.mapKeys { it.key.value }
+
+    /**
+     * Calls [listener] on the main thread right away with [getDownloadStates], then on every
+     * change (since 1.9.0). The listener alternative to the [downloadState] flow.
+     */
+    fun addDownloadStateListener(listener: DownloadStateListener) =
+        addDownloadStateListener(listener, ContextCompat.getMainExecutor(context))
+
+    /**
+     * Like [addDownloadStateListener] but calls [listener] on [executor] (since 1.9.0), for
+     * example a background executor or `Runnable::run` for the collecting thread. Adding the
+     * same listener again replaces the earlier registration. Stopped by
+     * [removeDownloadStateListener] or [release].
+     */
+    fun addDownloadStateListener(listener: DownloadStateListener, executor: Executor) {
+        val job = javaScope.launch {
+            manager.state.collect { states ->
+                val snapshot = states.mapKeys { it.key.value }
+                executor.execute { listener.onDownloadStatesChanged(snapshot) }
+            }
+        }
+        stateListeners.put(listener, job)?.cancel()
+    }
+
+    /** Stops a listener added with [addDownloadStateListener] (since 1.9.0). */
+    fun removeDownloadStateListener(listener: DownloadStateListener) {
+        stateListeners.remove(listener)?.cancel()
+    }
+
+    /**
+     * Java-friendly tap listener for the download notifications (since 1.9.0); pass null to
+     * remove it. It is process-wide (the last one set wins) and is called in addition to the
+     * listener set with [setNotificationListener].
+     */
+    fun setNotificationClickListener(listener: NotificationClickListener?) {
+        ChunkDownloadApi.clickListener = listener
+    }
+
+    /**
+     * [startDownload] as a `CompletableFuture` for Java (since 1.9.0). The future completes
+     * with the id string, or null when no network appeared in time.
+     */
+    @JvmOverloads
+    fun startDownloadAsync(
+        url: String,
+        fileName: String? = null,
+        destinationSubfolder: String? = null
+    ): CompletableFuture<String?> = javaScope.future {
+        startDownload(url, fileName, destinationSubfolder)?.value
+    }
+
+    /** [addToQueues] as a `CompletableFuture` for Java (since 1.9.0); completes with the id string. */
+    @JvmOverloads
+    fun addToQueuesAsync(
+        url: String,
+        fileName: String? = null,
+        destinationSubfolder: String? = null
+    ): CompletableFuture<String> = javaScope.future {
+        addToQueues(url, fileName, destinationSubfolder).value
+    }
+
+    /**
+     * [startDownloads] as a `CompletableFuture` for Java (since 1.9.0). Read
+     * `BatchDownloadResult.idValues` or `BatchItemResult.Accepted.idValue` for the ids.
+     */
+    @JvmOverloads
+    fun startDownloadsAsync(
+        items: List<BatchDownloadItem>,
+        destinationSubfolder: String? = null
+    ): CompletableFuture<BatchDownloadResult> = javaScope.future {
+        startDownloads(items, destinationSubfolder)
+    }
+
+    /** [startDownloads] for plain URLs as a `CompletableFuture` for Java (since 1.9.0). */
+    @JvmOverloads
+    fun startDownloadsFromUrlsAsync(
+        urls: List<String>,
+        destinationSubfolder: String? = null
+    ): CompletableFuture<BatchDownloadResult> = javaScope.future {
+        startDownloads(urls.map { BatchDownloadItem(it, null, destinationSubfolder) })
+    }
+
+    /** [addAllToQueues] as a `CompletableFuture` for Java (since 1.9.0). */
+    @JvmOverloads
+    fun addAllToQueuesAsync(
+        items: List<BatchDownloadItem>,
+        destinationSubfolder: String? = null
+    ): CompletableFuture<BatchDownloadResult> = javaScope.future {
+        addAllToQueues(items, destinationSubfolder)
+    }
+
+    /** [addAllToQueues] for plain URLs as a `CompletableFuture` for Java (since 1.9.0). */
+    @JvmOverloads
+    fun addAllToQueuesFromUrlsAsync(
+        urls: List<String>,
+        destinationSubfolder: String? = null
+    ): CompletableFuture<BatchDownloadResult> = javaScope.future {
+        addAllToQueues(urls.map { BatchDownloadItem(it, null, destinationSubfolder) })
+    }
+
+    /**
+     * [cancel] for an id string as a `CompletableFuture` for Java (since 1.9.0). The future
+     * completes (with null) once the transfer was stopped and its data deleted.
+     */
+    fun cancelAsync(id: String): CompletableFuture<Void?> = javaScope.future {
+        cancel(DownloadId(id))
+        null
+    }
 
     /** Emits every stored download record whenever the database changes. */
     fun getAllDownloads() = manager.allDownloads()
@@ -745,6 +916,7 @@ class TurboDownloader private constructor(
          * Optional initial value for [TurboDownloader.scheduleEnabled].
          * Leave this unset to keep whatever was saved last time, and change it later on the instance.
          */
+        @JvmOverloads
         fun enableSchedule(enabled: Boolean = true) = apply { scheduleOverride = enabled }
 
         /**

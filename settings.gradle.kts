@@ -29,3 +29,5 @@ rootProject.name = "TurboDownloader"
 include(":app")
 include(":turbodownloader")
 project(":turbodownloader").projectDir = file("TurboDownloader")
+// Optional BitTorrent add-on (since 1.9.0); published as its own artifact.
+include(":turbodownloader-torrent")

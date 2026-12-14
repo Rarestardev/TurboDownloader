@@ -47,6 +47,7 @@ class DownloadReceiver : BroadcastReceiver() {
             ChunkDownloadApi
                 .getNotificationListener()
                 ?.onNotificationClick(DownloadId(downloadId))
+            ChunkDownloadApi.clickListener?.onNotificationClick(downloadId)
 
         }
     }

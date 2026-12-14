@@ -121,4 +121,15 @@
     <string name="schedule_battery_needed">در بعضی گوشی‌ها (از جمله شیائومی / MIUI) ممکن است هشدار زمان‌دار از بین برود مگر اینکه این برنامه از محدودیت باتری معاف شود و Autostart روشن باشد. کتابخانه خودش نمی‌تواند این تنظیم‌ها را عوض کند.</string>
     <string name="schedule_battery_app_settings">تنظیمات برنامه</string>
     <string name="schedule_battery_list">فهرست بهینه‌سازی باتری</string>
+    <string name="cd_torrents">تورنت‌ها</string>
+    <string name="torrent_title">تورنت‌ها</string>
+    <string name="torrent_back">بازگشت</string>
+    <string name="torrent_input_hint">لینک مگنت یا آدرس فایل تورنت</string>
+    <string name="torrent_add">افزودن</string>
+    <string name="torrent_pick_file">باز کردن فایل تورنت</string>
+    <string name="torrent_added">تورنت اضافه شد. فایل‌ها در Download/TurboDownloader/Torrents ذخیره می‌شوند.</string>
+    <string name="torrent_add_failed">افزودن تورنت ممکن نشد: %1$s</string>
+    <string name="torrent_empty">هنوز تورنتی نیست. یک لینک مگنت وارد کنید یا فایل تورنت را باز کنید.</string>
+    <string name="torrent_unavailable">کتابخانه بومی libtorrent برای معماری این دستگاه موجود نیست.</string>
+    <string name="torrent_progress">%1$s · %2$s · %3$s · همتا %4$d (سید %5$d) · زمان باقی‌مانده %6$s</string>
 </resources>

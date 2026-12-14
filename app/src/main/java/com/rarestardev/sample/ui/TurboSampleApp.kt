@@ -24,7 +24,8 @@ import kotlinx.coroutines.launch
 
 enum class SampleDestination {
     Downloads,
-    Schedule
+    Schedule,
+    Torrents
 }
 
 @Composable
@@ -70,6 +71,12 @@ fun TurboSampleApp(
                 onBack = { destination = SampleDestination.Downloads }
             )
         }
+        SampleDestination.Torrents -> {
+            TorrentRoute(
+                onBack = { destination = SampleDestination.Downloads },
+                onEnsureNotificationPermission = onEnsureNotificationPermission
+            )
+        }
         SampleDestination.Downloads -> {
             val rows = allDownloads.map { entity ->
                 toDownloadRow(entity, observerState[DownloadId(entity.id)])
@@ -80,6 +87,7 @@ fun TurboSampleApp(
                 snackbarHostState = snackbarHostState,
                 onFilterChange = { filter = it },
                 onOpenSchedule = { destination = SampleDestination.Schedule },
+                onOpenTorrents = { destination = SampleDestination.Torrents },
                 onOpenSettings = { showSettings = true },
                 onAdd = { showAdd = true },
                 onPause = { downloader.pause(DownloadId(it.id)) },

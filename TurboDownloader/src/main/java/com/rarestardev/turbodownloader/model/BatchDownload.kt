@@ -27,6 +27,12 @@ data class BatchDownloadItem(
     /** Keeps the 1.7.0 JVM constructors (binary compatibility). */
     @Deprecated("Kept for binary compatibility with 1.7.0", level = DeprecationLevel.HIDDEN)
     constructor(url: String, fileName: String? = null) : this(url, fileName, null)
+
+    /**
+     * Item for [url] with the file name taken from the URL and no subfolder (since 1.9.0). It
+     * gives Java callers a one-argument constructor.
+     */
+    constructor(url: String) : this(url, null, null)
 }
 
 /** Why one link of a batch was not saved (since 1.7.0). */
@@ -66,7 +72,11 @@ sealed class BatchItemResult {
         val id: DownloadId,
         /** Final file name used for the download, after naming rules were applied. */
         val fileName: String
-    ) : BatchItemResult()
+    ) : BatchItemResult() {
+        /** String form of [id] (since 1.9.0); use it from Java, where [id] cannot be read. */
+        val idValue: String
+            get() = id.value
+    }
 
     /** The link was skipped; nothing was saved for it. */
     data class Rejected(
@@ -95,6 +105,10 @@ data class BatchDownloadResult(val items: List<BatchItemResult>) {
     /** Ids of the accepted links, in input order. */
     val ids: List<DownloadId>
         get() = accepted.map { it.id }
+
+    /** String forms of [ids], in input order (since 1.9.0); use it from Java. */
+    val idValues: List<String>
+        get() = accepted.map { it.id.value }
 
     /** True when every link was accepted (also true for an empty batch). */
     val allAccepted: Boolean

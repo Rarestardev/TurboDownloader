@@ -6,6 +6,7 @@ Install from JitPack:
 
 - Repository: `maven { url = uri("https://jitpack.io") }`
 - Dependency: `implementation("com.github.RareStarDev:TurboDownloader:1.8.0")`
+- From 1.9.0 (not released yet) the repo has two modules: core `com.github.RareStarDev.TurboDownloader:turbodownloader:<version>` and torrent `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:<version>` plus native libs `org.libtorrent4j:libtorrent4j-android-<arm64|arm|x86_64|x86>:2.1.0-39` (opt-in, one per ABI).
 - Maven Central (`io.github.rarestardev:turbodownloader`) is prepared but not published yet; do not use it until it is announced in the README.
 
 Key API (package `com.rarestardev.turbodownloader`):
@@ -18,11 +19,21 @@ Key API (package `com.rarestardev.turbodownloader`):
 - `maxConcurrentDownloads` (1-5), `formatSpeed`, `formatEta`
 - Scheduling: `scheduleEnabled`, `setSchedule(DownloadSchedule(startAtMillis, endAtMillis))`, `currentSchedule()`, `clearSchedule()`, `reconcileSchedule()`
 - Files are always saved in the public `Download` folder (optionally a relative subfolder). There is no `setDir`. On Android 9 and lower the app must request `WRITE_EXTERNAL_STORAGE` (`utils.StoragePermissionChecker.hasStoragePermission`).
-- `TorrentManager` / `enableTorrent` are deprecated and do nothing.
+- `TorrentManager` / `enableTorrent` are deprecated and do nothing; use `torrent.TurboTorrent` (module `turbodownloader-torrent`, 1.9.0+).
+- Java (1.9.0+): `startDownloadAsync(...)`/`addToQueuesAsync`/`startDownloadsAsync`/`startDownloadsFromUrlsAsync`/`addAllToQueuesAsync`/`addAllToQueuesFromUrlsAsync`/`cancelAsync(String)` return `CompletableFuture`; `pause(String)`, `resume(String)`, `removeDownloadFile(String, boolean)`; `addDownloadStateListener(DownloadStateListener[, Executor])`, `getDownloadStates(): Map<String, DownloadState>`; `setNotificationClickListener(NotificationClickListener)`; `DownloadState.getStatus()`/`getIdValue()`, `BatchDownloadResult.getIdValues()`.
+
+Torrent API (package `com.rarestardev.turbodownloader.torrent`, 1.9.0+):
+
+- `TurboTorrent.Builder(context).setDhtEnabled/setLocalPeerDiscoveryEnabled/setDownloadRateLimit/setUploadRateLimit/setListenInterfaces/setShowNotifications.build()` (process singleton; throws if no native lib for the ABI; check `TurboTorrent.isNativeLibraryAvailable()`)
+- `addMagnet(uri, subfolder?, selectedFiles?)`, `addTorrentFile(File, ...)`, `addTorrentUri(Uri, ...)`, `addTorrentBytes(ByteArray, ...)`, `suspend addTorrentUrl(url, ...)` / `addTorrentUrlAsync` return the id (lowercase hex info-hash)
+- `selectFiles(id, IntArray)`, `pause(id)`, `resume(id)`, `cancel(id)`, `remove(id, deleteFiles)`, `connectPeer(id, host, port)`
+- `torrentState(): StateFlow<Map<String, TorrentState>>`, `getState(id)`, `addStateListener(TorrentStateListener[, Executor])`; `TorrentState`: status (METADATA, CHECKING, DOWNLOADING, PAUSED, SAVING, COMPLETED, FAILED), bytes, speeds, peers, seeds, remainingTimeMillis, files, savedFiles (Uris in Download), error
+- Finished files are copied to `Download/<subfolder>/`; torrents resume after process death; a dataSync foreground service shows notifications. `MagnetLink.parse(uri)` parses magnets.
 
 ## Docs
 
 - [README](https://github.com/Rarestardev/TurboDownloader/blob/master/README.md): installation, quick start, full API tables
+- [Torrent downloads](https://github.com/Rarestardev/TurboDownloader/blob/master/README.md#torrent-downloads) and [Java usage](https://github.com/Rarestardev/TurboDownloader/blob/master/README.md#java-usage)
 - [CHANGELOG](https://github.com/Rarestardev/TurboDownloader/blob/master/CHANGELOG.md): release notes
 - [API reference](https://github.com/Rarestardev/TurboDownloader/blob/master/README.md#api-documentation): KDoc generated with `./gradlew :turbodownloader:dokkaGenerate`
 - [CONTRIBUTING](https://github.com/Rarestardev/TurboDownloader/blob/master/CONTRIBUTING.md): build, test, and PR rules

@@ -51,7 +51,7 @@ mavenPublishing {
     coordinates(
         groupId = publishGroupId,
         artifactId = "turbodownloader",
-        version = "1.8.0" // keep in sync with the git tag used by JitPack
+        version = "1.9.0" // keep in sync with the git tag used by JitPack and turbodownloader-torrent
     )
 
     // Central Portal credentials come only from the Gradle properties mavenCentralUsername /
@@ -133,6 +133,8 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
 
     implementation(libs.okhttp)
+    // Explicit since 1.9.0: the CompletableFuture wrappers use kotlinx.coroutines.future.
+    implementation(libs.kotlinx.coroutines.android)
 
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.room.runtime)

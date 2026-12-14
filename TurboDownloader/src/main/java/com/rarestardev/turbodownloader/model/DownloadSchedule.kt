@@ -18,12 +18,15 @@ data class DownloadSchedule(
     }
 
     /** True when [now] is before the window opens. */
+    @JvmOverloads
     fun isBeforeStart(now: Long = System.currentTimeMillis()) = now < startAtMillis
 
     /** True when [now] is inside the window (start included, end excluded). */
+    @JvmOverloads
     fun isActive(now: Long = System.currentTimeMillis()) = now in startAtMillis until endAtMillis
 
     /** True when [now] is at or after the end of the window. */
+    @JvmOverloads
     fun isExpired(now: Long = System.currentTimeMillis()) = now >= endAtMillis
 }
 

@@ -121,4 +121,15 @@
     <string name="schedule_battery_needed">Some phones (including Xiaomi / MIUI) can drop scheduled alarms unless this app is exempted from battery restrictions and Autostart is enabled. The library cannot change those settings itself.</string>
     <string name="schedule_battery_app_settings">App settings</string>
     <string name="schedule_battery_list">Battery optimization list</string>
+    <string name="cd_torrents">Torrents</string>
+    <string name="torrent_title">Torrents</string>
+    <string name="torrent_back">Back</string>
+    <string name="torrent_input_hint">Magnet link or .torrent URL</string>
+    <string name="torrent_add">Add</string>
+    <string name="torrent_pick_file">Open .torrent file</string>
+    <string name="torrent_added">Torrent added. Files are saved in Download/TurboDownloader/Torrents.</string>
+    <string name="torrent_add_failed">Could not add the torrent: %1$s</string>
+    <string name="torrent_empty">No torrents yet. Paste a magnet link or open a .torrent file.</string>
+    <string name="torrent_unavailable">The libtorrent native library is not available for this device ABI.</string>
+    <string name="torrent_progress">%1$s · %2$s · %3$s · peers %4$d (seeds %5$d) · ETA %6$s</string>
 </resources>

@@ -7,6 +7,15 @@ TurboDownloader is published in two ways:
 | JitPack | `com.github.RareStarDev:TurboDownloader:<version>` | Active. Built by JitPack from each git tag. |
 | Maven Central | `io.github.rarestardev:turbodownloader:<version>` | Prepared, not published yet. |
 
+Since 1.9.0 the repository has two published modules, `:turbodownloader` (core) and
+`:turbodownloader-torrent` (torrents, `turbodownloader-torrent/build.gradle.kts`). Both use the same
+version and the same JitPack group switch. With more than one module JitPack serves each one as
+`com.github.RareStarDev.TurboDownloader:<artifactId>:<version>`; the old
+`com.github.RareStarDev:TurboDownloader:<version>` resolves to all modules. Check both coordinates on
+<https://jitpack.io/#Rarestardev/TurboDownloader> after the first 1.9.x tag (a release-candidate tag
+such as `1.9.0-rc1` is a safe way to try it). The torrent POM has no native dependency: apps add
+`org.libtorrent4j:libtorrent4j-android-<abi>` themselves.
+
 The build is set up with the [vanniktech maven-publish plugin](https://vanniktech.github.io/gradle-maven-publish-plugin/central/)
 in `TurboDownloader/build.gradle.kts`. It creates the release AAR, a sources jar, a javadoc jar made by
 Dokka, and a complete POM (name, description, URL, Apache-2.0 license, developer, SCM, issue tracker).
@@ -17,7 +26,7 @@ Never write them into a file that is committed.
 ## 1. Try it locally (no account needed)
 
 ```bash
-./gradlew :turbodownloader:publishToMavenLocal
+./gradlew :turbodownloader:publishToMavenLocal :turbodownloader-torrent:publishToMavenLocal
 ```
 
 The artifacts appear in `~/.m2/repository/io/github/rarestardev/turbodownloader/<version>/`.
@@ -61,13 +70,13 @@ Signing is skipped when no signing key is configured, so this works on any machi
 
 ## 3. Release a version
 
-1. Update the version in `TurboDownloader/build.gradle.kts`
-   (`coordinates(..., version = "x.y.z")`), rename `## Unreleased` in CHANGELOG.md to `## x.y.z`,
+1. Update the version in `TurboDownloader/build.gradle.kts` and `turbodownloader-torrent/build.gradle.kts`
+   (`coordinates(..., version = "x.y.z")`, the same value in both), rename `## Unreleased` in CHANGELOG.md to `## x.y.z`,
    and update the version in README and `llms.txt`. Commit and merge to `master`.
 2. Upload to Maven Central:
 
    ```bash
-   ./gradlew :turbodownloader:publishToMavenCentral
+   ./gradlew :turbodownloader:publishToMavenCentral :turbodownloader-torrent:publishToMavenCentral
    ```
 
    `automaticRelease` is `false`, so the upload stops as a *deployment* in the portal.

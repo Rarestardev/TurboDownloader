@@ -7,8 +7,38 @@ older than 1.6.0 were not kept in the README; see the
 
 ## Unreleased
 
-The library version stays 1.8.0 until the next release; nothing here is published yet.
-Source and binary compatible with 1.8.0.
+Planned as 1.9.0: the build files already say 1.9.0, but nothing here is tagged or published
+yet. Source and binary compatible with 1.8.0 (only additions to the public API).
+
+### Added
+
+- New optional module `turbodownloader-torrent` with `TurboTorrent`: downloads magnet links
+  and `.torrent` files (file, `Uri`, bytes or URL) with libtorrent4j 2.1.0-39. It covers file
+  selection, progress (bytes, speed, peers, seeds, ETA), pause/resume/cancel/remove, and resume
+  data that survives process death and reboots. A foreground service shows per-torrent
+  notifications, and finished files are saved to `Download/<subfolder>` through MediaStore
+  (direct writes on Android 9 and lower). State is available as a `StateFlow` and a
+  `TorrentStateListener`, and `MagnetLink.parse` is included. The libtorrent native libraries
+  are opt-in, one artifact per ABI (about 13-16 MB per ABI); see the README. JitPack coordinate:
+  `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent`.
+- Java support in the core library:
+  - `CompletableFuture` variants of every suspend function (`startDownloadAsync`,
+    `addToQueuesAsync`, `startDownloadsAsync`, `startDownloadsFromUrlsAsync`,
+    `addAllToQueuesAsync`, `addAllToQueuesFromUrlsAsync`, `cancelAsync`).
+  - `String`-id overloads `pause`, `resume` and `removeDownloadFile`.
+  - Listener alternatives to flows: `DownloadStateListener` with
+    `addDownloadStateListener`/`removeDownloadStateListener`, and `getDownloadStates()`.
+  - `NotificationClickListener` with `setNotificationClickListener`.
+  - `DownloadState.status` and `DownloadState.idValue` on the base class,
+    `BatchItemResult.Accepted.idValue`, `BatchDownloadResult.idValues` and a one-argument
+    `BatchDownloadItem(url)` constructor.
+  - `@JvmOverloads` on `RetryPolicy`, `RetryPolicy.delayForRetry`,
+    `Builder.enableSchedule` and the `DownloadSchedule` checks.
+  - `@JvmStatic` on `RetryPolicy.NONE` (`RetryPolicy.getNONE()`). The `object` helpers
+    (`FormatUtils`, `StoragePermissionChecker`, `OemBackgroundRestrictions`) stay
+    non-static for binary compatibility; Java calls them through `INSTANCE`.
+- Java unit tests and a Java instrumented download test for both modules. The sample app adds
+  a torrent screen and a compiled `JavaUsageSample.java`.
 
 ### Fixed
 
@@ -24,8 +54,16 @@ Source and binary compatible with 1.8.0.
 
 - The library and sample compile against the stable Android 17 SDK (API 37.0) instead of a
   minor SDK level. `minSdk` and the sample's `targetSdk` are unchanged.
-- `TorrentManager` and `TurboDownloader.Builder.enableTorrent` are deprecated. Torrent
-  downloads were never implemented; they will be removed in the next major version.
+- `TorrentManager` and `TurboDownloader.enableTorrent` are deprecated. They never downloaded
+  anything; the deprecation message points to `TurboTorrent` in the new torrent module. They
+  will be removed in the next major version.
+- `TurboDownloader.release()` also stops the listeners added with `addDownloadStateListener`.
+- The core library declares its kotlinx-coroutines dependency explicitly (it was already
+  pulled in through Room).
+- With two published modules, JitPack serves each module as
+  `com.github.RareStarDev.TurboDownloader:<module>`. The old
+  `com.github.RareStarDev:TurboDownloader` coordinate keeps working and resolves to all modules
+  (the torrent module brings no native code).
 - The sample app enables core library desugaring for `java.time` on API 24-25.
 - CI also runs Android lint.
 
