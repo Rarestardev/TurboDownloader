@@ -1,0 +1,67 @@
+name: Release
+
+# Runs when a version tag such as 1.8.1 is pushed. It builds and tests the
+# library, then attaches the release AAR to the GitHub Release for that tag
+# (the release is created if it does not exist yet). JitPack publishes the
+# Maven artifact from the same tag on its own. Only GITHUB_TOKEN is used.
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify the tag matches the library version
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*version = "([^"]+)".*/\1/p' TurboDownloader/build.gradle.kts | head -n1)
+          echo "Library version: $version, tag: $GITHUB_REF_NAME"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in TurboDownloader/build.gradle.kts"
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission
+        run: chmod +x ./gradlew
+
+      - name: Run library unit tests and assemble the release AAR
+        run: ./gradlew --no-daemon :turbodownloader:testDebugUnitTest :turbodownloader:assembleRelease
+
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          aar=$(ls TurboDownloader/build/outputs/aar/*-release.aar | head -n1)
+          cp "$aar" "turbodownloader-$GITHUB_REF_NAME.aar"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "turbodownloader-$GITHUB_REF_NAME.aar" --clobber
+          else
+            flags=""
+            case "$GITHUB_REF_NAME" in *-*) flags="--prerelease";; esac
+            gh release create "$GITHUB_REF_NAME" "turbodownloader-$GITHUB_REF_NAME.aar" \
+              --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $flags
+          fi
