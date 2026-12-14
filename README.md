@@ -19,8 +19,48 @@
 
 TurboDownloader is an Android download manager library that helps applications download files in parallel, manage download queues, recover interrupted transfers, and observe progress. It includes a foreground service, persistent download state, notifications, retry handling, batch operations, and optional one-time scheduling.
 
+> **Release candidate:** the 1.9.0 features (the optional torrent module and the Java-friendly API) are
+> available as **1.9.0-rc1**, which is not released yet. The latest stable release is still **1.8.0**.
+> See [1.9.0-rc1 status / Known limitations](#190-rc1-status--known-limitations).
+
+## 1.9.0-rc1 status / Known limitations
+
+1.9.0-rc1 is a release candidate for 1.9.0. It adds the optional
+[`turbodownloader-torrent`](#torrent-downloads) module (`TurboTorrent`, powered by libtorrent4j, with the
+native libraries opt-in per ABI) and the [Java-friendly API](#java-usage) (`CompletableFuture` methods,
+listener callbacks and `String` ids). **1.8.0 remains the latest stable release.**
+
+**Tested**
+
+- Unit tests: core 98, torrent module 22, sample app 8. All pass.
+- Android lint: 0 errors.
+- Torrent downloads verified with a local swarm (a seeder and a leecher running on the device) on
+  Android 17 (API 37) and Android 9 (API 28): 7 tests passed, 1 skipped.
+- Java interop verified by compiling and running `JavaUsageSample.java` and the Java tests.
+- Binary compatible with 1.8.0: no public members removed, 68 additions.
+
+**Not yet verified**
+
+- **Public internet torrents:** downloading from real public swarms over the internet has not been
+  tested, because the public tracker used for the test was not reachable from the test network. The
+  engine logic is the same one that passed with the local swarm. If you try a public magnet link or
+  `.torrent` file, please report the result in a
+  [GitHub issue](https://github.com/Rarestardev/TurboDownloader/issues).
+- **Pause/resume test on API 37:** the 58 MB pause/resume instrumented test on API 37 timed out
+  because of a slow network (about 87 KB/s). This was not a code failure; the same test passed on
+  API 28.
+- **JitPack coordinates:** with two published modules, JitPack is expected to serve
+  `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0-rc1` and
+  `com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0-rc1`. This is unconfirmed until
+  the `1.9.0-rc1` tag is built by JitPack. The current single-module coordinate is
+  `com.github.RareStarDev:TurboDownloader:<version>`.
+
+Feedback on any of these points is welcome in
+[GitHub issues](https://github.com/Rarestardev/TurboDownloader/issues).
+
 ## Table of contents
 
+- [1.9.0-rc1 status / Known limitations](#190-rc1-status--known-limitations)
 - [Highlights](#highlights)
 - [Comparison](#comparison)
 - [Architecture](#architecture)
@@ -36,6 +76,8 @@ TurboDownloader is an Android download manager library that helps applications d
 - [Builder options](#builder-options)
 - [Scheduled downloads](#scheduled-downloads)
 - [Notifications](#notifications)
+- [Torrent downloads](#torrent-downloads)
+- [Java usage](#java-usage)
 - [Sample app](#sample-app)
 - [Build and test](#build-and-test)
 - [Changelog](#changelog)
@@ -58,6 +100,8 @@ TurboDownloader is an Android download manager library that helps applications d
 - **Optional scheduler** — define a one-time download window.
 - **Custom destinations** — save files in subfolders of the public Download directory.
 - **Kotlin-first Builder API** — configure the manager with a small setup surface.
+- **Java-friendly** — `CompletableFuture` methods, listener callbacks and `String` ids for Java apps (since 1.9.0, release candidate 1.9.0-rc1).
+- **Torrent downloads** — magnet links and `.torrent` files through the optional `turbodownloader-torrent` module (since 1.9.0, release candidate 1.9.0-rc1).
 
 ## Comparison
 
@@ -65,18 +109,19 @@ The table below compares TurboDownloader with Android's built-in `DownloadManage
 
 | Feature | TurboDownloader | Android `DownloadManager` | [Fetch](https://github.com/tonyofrancis/Fetch) | [PRDownloader](https://github.com/MindorksOpenSource/PRDownloader) | [Ketch](https://github.com/khushpanchal/Ketch) |
 |---|---|---|---|---|---|
-| Language | Kotlin | Platform API (Java/Kotlin) | Kotlin | Java | Kotlin |
+| Language | Kotlin (Java-friendly API since 1.9.0) | Platform API (Java/Kotlin) | Kotlin | Java | Kotlin |
 | Multi-connection (chunked) download of one file | ✅ <sup>1</sup> | ❌ | ⚠️ Partial <sup>2</sup> | ❌ | ❌ |
 | Pause and resume | ✅ | ❌ <sup>3</sup> | ✅ | ✅ | ✅ |
 | Resume after app restart or process death | ✅ <sup>4</sup> | ✅ <sup>5</sup> | ✅ <sup>6</sup> | ⚠️ Partial <sup>7</sup> | ✅ <sup>8</sup> |
 | Automatic retry on failure | ✅ | ✅ | ⚠️ Partial <sup>9</sup> | ❌ | ❌ <sup>10</sup> |
 | Queue with a configurable concurrency limit | ✅ (1–5 files) | ❌ <sup>11</sup> | ✅ | ⚠️ Partial <sup>11</sup> | ❌ <sup>11</sup> |
 | Batch download API | ✅ | ❌ | ✅ | ❌ | ❌ |
+| Torrent (magnet / `.torrent`) | ✅ (optional module, since 1.9.0) | ❌ | ❌ | ❌ | ❌ |
 | Scheduled downloads | ✅ <sup>12</sup> | ❌ | ❌ | ❌ | ❌ |
 | Notifications | ✅ | ✅ (system) | ⚠️ Partial <sup>13</sup> | ❌ | ⚠️ Partial <sup>13</sup> |
 | Foreground service | ✅ | System-managed | ❌ | ❌ | ✅ (via WorkManager) |
 | Saves to public `Download`, including a custom subfolder | ✅ <sup>14</sup> | ✅ <sup>15</sup> | ⚠️ Partial <sup>16</sup> | ❌ <sup>17</sup> | ❌ <sup>17</sup> |
-| Progress observation | Kotlin `Flow` | Polling with `query()` | Listener callbacks <sup>18</sup> | Listener callbacks | Kotlin `Flow` |
+| Progress observation | Kotlin `Flow` or listener | Polling with `query()` | Listener callbacks <sup>18</sup> | Listener callbacks | Kotlin `Flow` |
 | Minimum SDK | 24 | 9 | 23 (since 3.5.0) | 14 | 21 |
 | License | Apache-2.0 | Part of Android | Apache-2.0 | Apache-2.0 | Apache-2.0 |
 | Distribution | JitPack | Built into Android | JitPack | JitPack | JitPack |
@@ -196,7 +241,7 @@ The sample app included in `:app` is a dark Material 3 download manager. These s
 ## Requirements
 
 - Android 7.0 (API 24) or later (on Android 9 and lower the host app must request `WRITE_EXTERNAL_STORAGE`, see [Quick start](#quick-start))
-- Kotlin
+- Kotlin or Java (Java 8+ language level; `CompletableFuture` needs API 24, which is the minimum anyway)
 - AndroidX / Jetpack
 - JDK 17 to build this repository
 
@@ -225,6 +270,18 @@ dependencies {
     implementation("com.github.RareStarDev:TurboDownloader:1.8.0")
 }
 ```
+
+> **1.8.0 is the latest stable release.** To try the release candidate 1.9.0-rc1, use the version
+> `1.9.0-rc1` instead.
+
+> **1.9.0-rc1 and later:** the repository publishes two modules, so JitPack is expected to serve each
+> one as `com.github.RareStarDev.TurboDownloader:<module>:<version>`. Use
+> `com.github.RareStarDev.TurboDownloader:turbodownloader:1.9.0-rc1` for the core library only.
+> The short form `com.github.RareStarDev:TurboDownloader:1.9.0-rc1` should still work but pulls in every
+> module (core plus the torrent module without native code). These two-module coordinates are not
+> confirmed until the `1.9.0-rc1` tag is built by JitPack; see
+> [1.9.0-rc1 status / Known limitations](#190-rc1-status--known-limitations). For torrents see
+> [Torrent downloads](#torrent-downloads).
 
 Or use a version catalog:
 
@@ -428,6 +485,8 @@ The schedule uses epoch milliseconds and does not repeat automatically. See [Sch
 
 - `setNetworkConnectionListener(listener)`: receives callbacks while a start operation waits for network availability, when the network becomes available, or when the wait fails.
 - `setNotificationListener(listener)`: receives notification-click callbacks through `DownloadNotificationListener.onNotificationClick(downloadId)`.
+- `setNotificationClickListener(listener)` (since 1.9.0): the same with a `String` id; a functional interface usable from Java.
+- `addDownloadStateListener(listener[, executor])` / `removeDownloadStateListener(listener)` (since 1.9.0): listener alternative to `downloadState()`; see [Java usage](#java-usage).
 - `isNetworkAvailable()`: checks whether Android reports a usable default network with internet capability.
 - `hasNotificationPermission()`: checks whether notifications may be posted.
 - `isIgnoringBatteryOptimizations()`: checks the app's battery-optimization exemption status.
@@ -604,6 +663,128 @@ Notifications support actions based on the download state:
 
 Running notifications can show downloaded size, total size, transfer speed, and estimated time remaining. Notification strings are Android resources and can be overridden by the host app. English defaults and Persian translations are included.
 
+## Torrent downloads
+
+Since 1.9.0 (release candidate 1.9.0-rc1) the optional `turbodownloader-torrent` module downloads magnet links and `.torrent` files with [libtorrent4j](https://github.com/aldenml/libtorrent4j) 2.1.0-39 (libtorrent 2.x, MIT). It is a separate artifact, so apps that only download over HTTP do not pay for it. It does not depend on the core module and can be used on its own.
+
+### Install
+
+The native libtorrent code is **opt-in**: add the module plus one native artifact per ABI you ship.
+
+```kotlin
+dependencies {
+    implementation("com.github.RareStarDev.TurboDownloader:turbodownloader-torrent:1.9.0-rc1")
+
+    // libtorrent native code, one artifact per ABI (pick the ones you ship)
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-39") // emulators
+    implementation("org.libtorrent4j:libtorrent4j-android-x86:2.1.0-39")
+}
+```
+
+Without a native artifact for the device ABI, `TurboTorrent.isNativeLibraryAvailable()` returns false and `Builder.build()` throws `IllegalStateException`.
+
+Size impact (libtorrent4j 2.1.0-39). Android stores the `.so` files uncompressed in the APK, so each ABI adds about the uncompressed size to the APK and to the installed app; Play/App Bundle splits deliver only the device ABI. Both 64-bit libraries are 16 KB page aligned (Android 15+ requirement).
+
+| ABI | Artifact | Download (jar) | Added to APK (`libtorrent4j.so`) | 16 KB pages |
+|---|---|---|---|---|
+| arm64-v8a | `libtorrent4j-android-arm64` | 5.9 MB | 15.1 MB | ✅ |
+| armeabi-v7a | `libtorrent4j-android-arm` | 5.2 MB | 13.1 MB | n/a (32-bit) |
+| x86_64 | `libtorrent4j-android-x86_64` | 5.7 MB | 15.6 MB | ✅ |
+| x86 | `libtorrent4j-android-x86` | 5.8 MB | 15.6 MB | n/a (32-bit) |
+
+The Java part (`libtorrent4j`, 0.8 MB, pulled in by the module) is removed by R8 when the app never uses `TurboTorrent`.
+
+### Kotlin
+
+```kotlin
+val torrent = TurboTorrent.Builder(context)
+    .setDownloadRateLimit(0)          // bytes/s, 0 = unlimited
+    .setShowNotifications(true)       // foreground service + per-torrent notification
+    .build()                          // one engine per process
+
+val id = torrent.addMagnet("magnet:?xt=urn:btih:...", destinationSubfolder = "Torrents")
+// or: torrent.addTorrentFile(file), torrent.addTorrentUri(uri), torrent.addTorrentBytes(bytes)
+// or: lifecycleScope.launch { torrent.addTorrentUrl("https://example.com/file.torrent") }
+
+lifecycleScope.launch {
+    torrent.torrentState().collect { states ->
+        val state = states[id] ?: return@collect
+        // state.status, percent, downloadedBytes, totalBytes, downloadSpeedBytesPerSec,
+        // peers, seeds, remainingTimeMillis, files, savedFiles, error
+    }
+}
+
+torrent.selectFiles(id, intArrayOf(0, 2))   // download only these files
+torrent.pause(id); torrent.resume(id)
+torrent.cancel(id)                          // stop and delete partial data
+torrent.remove(id, deleteFiles = false)     // forget a finished torrent (optionally delete its files)
+```
+
+### Java
+
+```java
+TurboTorrent torrent = new TurboTorrent.Builder(context).build();
+String id = torrent.addMagnet(magnet, "Torrents");
+torrent.addStateListener(states -> render(states.get(id)));   // main thread by default
+torrent.addTorrentUrlAsync("https://example.com/file.torrent")
+        .thenAccept(newId -> Log.d("App", "added " + newId));
+```
+
+### Behavior
+
+- **Ids** are the lowercase hex info-hash (v1, or the truncated v2 hash for v2-only magnets). Adding the same torrent again returns the same id.
+- **Statuses:** `METADATA` (magnet waiting for the torrent info), `CHECKING`, `DOWNLOADING`, `PAUSED`, `SAVING` (copying to Download), `COMPLETED`, `FAILED`.
+- **Destination:** while downloading, data lives in the app's private no-backup storage. When the torrent finishes, every selected file is copied to the public `Download` folder (`Download/<subfolder>/<torrent folders>/<file>`) through MediaStore on Android 10+ or directly on Android 9 and lower (the app must hold `WRITE_EXTERNAL_STORAGE` there). The private copy is then deleted. `TorrentState.savedFiles` holds the resulting Uris.
+- **Persistence:** every torrent is stored with its libtorrent resume data. After process death or a reboot the next `build()` restores it with the bytes already downloaded and the user's pause state; a user-paused torrent stays paused.
+- **Foreground service:** while a torrent is active a `dataSync` foreground service keeps the process alive and shows one notification per torrent with Pause / Resume / Cancel. Turn it off with `setShowNotifications(false)`.
+- Finished torrents are not seeded.
+- `TorrentManager` and `enableTorrent` in the core module stay deprecated no-ops for binary compatibility; use `TurboTorrent` instead.
+
+## Java usage
+
+The core API is Kotlin-first, but since 1.9.0 (release candidate 1.9.0-rc1) every part of it can be used from Java:
+
+| Kotlin | Java |
+|---|---|
+| `suspend startDownload(...)` | `startDownloadAsync(url[, fileName[, subfolder]])` → `CompletableFuture<String>` (null = no network) |
+| `suspend addToQueues(...)` | `addToQueuesAsync(...)` |
+| `suspend startDownloads(items / urls)` | `startDownloadsAsync(items[, subfolder])`, `startDownloadsFromUrlsAsync(urls[, subfolder])` |
+| `suspend addAllToQueues(...)` | `addAllToQueuesAsync(...)`, `addAllToQueuesFromUrlsAsync(...)` |
+| `suspend cancel(id)` | `cancelAsync(String id)` |
+| `pause(DownloadId)`, `resume(DownloadId)`, `removeDownloadFile(DownloadId, ...)` | `pause(String)`, `resume(String)`, `removeDownloadFile(String, boolean)` |
+| `downloadState()` flow | `addDownloadStateListener(listener[, executor])`, `removeDownloadStateListener`, `getDownloadStates()` |
+| `setNotificationListener(DownloadNotificationListener)` | `setNotificationClickListener(id -> ...)` |
+| `state.id`, `result.ids` | `state.getIdValue()`, `state.getStatus()`, `result.getIdValues()`, `accepted.getIdValue()` |
+
+Default arguments have Java overloads (`new RetryPolicy()`, `new RetryPolicy(3)`, `enableSchedule()`, `schedule.isActive()`, `new BatchDownloadItem(url)`), and `RetryPolicy.getNONE()` is static. Kotlin `object` helpers are called through `INSTANCE` (for example `FormatUtils.INSTANCE.formatSpeed(bytes)`, `StoragePermissionChecker.INSTANCE.hasStoragePermission(context)`); they stay non-static so apps built against 1.8.0 keep working.
+
+```java
+TurboDownloader downloader = new TurboDownloader.Builder(context)
+        .setThread(8)
+        .setRetryPolicy(new RetryPolicy(3))
+        .build();
+
+downloader.addDownloadStateListener(states -> {
+    for (DownloadState state : states.values()) {
+        if (state instanceof DownloadState.Running) {
+            int percent = ((DownloadState.Running) state).getProgress().getPercent();
+            Log.d("App", state.getIdValue() + " " + percent + "%");
+        } else if (state.getStatus() == DownloadStatus.COMPLETED) {
+            Uri uri = ((DownloadState.Completed) state).getFileUri();
+        }
+    }
+});
+
+downloader.startDownloadAsync("https://example.com/video.mp4", "video.mp4", "Movies")
+        .thenAccept(id -> {
+            if (id != null) downloader.pause(id);
+        });
+```
+
+Listeners run on the main thread unless you pass an `Executor`; `release()` stops them. A complete example is in [`JavaUsageSample.java`](app/src/main/java/com/rarestardev/sample/java/JavaUsageSample.java).
+
 ## Sample app
 
 The repository includes a sample application in the `:app` module. It demonstrates:
@@ -614,6 +795,8 @@ The repository includes a sample application in the `:app` module. It demonstrat
 - Pause, resume, and cancel actions
 - Concurrent-download settings
 - Scheduled downloads and related permission guidance
+- A torrent screen (magnet link, `.torrent` URL or file; progress, peers, pause, resume, cancel)
+- `JavaUsageSample.java`: the core and torrent APIs used from Java (compiled with the app)
 
 ## Build and test
 
@@ -621,15 +804,16 @@ Clone the repository and use the included Gradle wrapper.
 
 ```bash
 ./gradlew :turbodownloader:testDebugUnitTest
+./gradlew :turbodownloader-torrent:testDebugUnitTest
 ./gradlew :app:testDebugUnitTest
 ./gradlew :turbodownloader:lintDebug :app:lintDebug
-./gradlew :turbodownloader:assembleRelease
+./gradlew :turbodownloader:assembleRelease :turbodownloader-torrent:assembleRelease
 ./gradlew :app:assembleDebug
 ```
 
 On Windows, use `gradlew.bat` instead of `./gradlew`.
 
-Instrumented tests (`./gradlew :turbodownloader:connectedDebugAndroidTest`) need a device or emulator. `PublicApiDownloadTest` downloads real files from dl.google.com and is skipped when that host is not reachable.
+Instrumented tests (`./gradlew :turbodownloader:connectedDebugAndroidTest`) need a device or emulator. `PublicApiDownloadTest` and `JavaPublicApiDownloadTest` download real files from dl.google.com and are skipped when that host is not reachable. The torrent tests (`./gradlew :turbodownloader-torrent:connectedDebugAndroidTest`) need no internet: they seed generated files from a second libtorrent session on `127.0.0.1`. `TorrentInternetSmokeTest` downloads part of the Debian netinst torrent from public peers and runs only with the instrumentation argument `-e torrentInternet true`.
 
 ### API documentation
 

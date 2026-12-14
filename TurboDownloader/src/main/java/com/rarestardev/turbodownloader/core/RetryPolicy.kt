@@ -22,7 +22,7 @@ import kotlin.random.Random
  * @property multiplier growth factor between waits. Must be >= 1.0.
  * @property jitterRatio random spread applied to each wait, from 0.0 (none) to 1.0.
  */
-data class RetryPolicy(
+data class RetryPolicy @JvmOverloads constructor(
     val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
     val initialDelayMillis: Long = DEFAULT_INITIAL_DELAY_MILLIS,
     val maxDelayMillis: Long = DEFAULT_MAX_DELAY_MILLIS,
@@ -43,6 +43,7 @@ data class RetryPolicy(
      * Wait time before retry number [retry] (1 = first retry), with jitter applied.
      * The result is never negative and never above [maxDelayMillis].
      */
+    @JvmOverloads
     fun delayForRetry(retry: Int, random: Random = Random.Default): Long {
         require(retry >= 1) { "retry must be >= 1, was $retry" }
         val exponential = initialDelayMillis * multiplier.pow(retry - 1)
@@ -65,6 +66,7 @@ data class RetryPolicy(
         const val DEFAULT_JITTER_RATIO = 0.2
 
         /** No automatic retry: the first error marks the download FAILED. */
+        @JvmStatic
         val NONE = RetryPolicy(maxAttempts = 1)
     }
 }

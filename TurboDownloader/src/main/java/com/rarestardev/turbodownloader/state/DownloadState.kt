@@ -18,21 +18,42 @@ value class DownloadId(val value: String)
  * Observable state of one download, emitted by `TurboDownloader.downloadState()`.
  *
  * Each variant also exposes the matching [DownloadStatus] in its `status` property.
+ *
+ * From Java, read [status] and [idValue] on any state (the `id` getters of the variants use a
+ * Kotlin value class and are not callable from Java).
  */
 sealed class DownloadState {
+    /** The [DownloadStatus] of this state (since 1.9.0 also available on the base class). */
+    abstract val status: DownloadStatus
+
+    /**
+     * String form of the download id ([DownloadId.value]), or null for [Idle] (since 1.9.0).
+     * Use it from Java, where the `id` property of the variants cannot be read.
+     */
+    val idValue: String?
+        get() = when (this) {
+            is Idle -> null
+            is Queued -> id.value
+            is Running -> id.value
+            is Paused -> id.value
+            is Completed -> id.value
+            is Failed -> id.value
+            is Cancelled -> id.value
+        }
+
     /**
      * No download is known yet.
      *
      * @property status always [DownloadStatus.IDLE].
      */
-    data class Idle(val status: DownloadStatus = DownloadStatus.IDLE) : DownloadState()
+    data class Idle(final override val status: DownloadStatus = DownloadStatus.IDLE) : DownloadState()
     /**
      * The download is saved and waiting to start (queued, or held by a closed schedule window).
      *
      * @property id the download.
      * @property status always [DownloadStatus.QUEUED].
      */
-    data class Queued(val id: DownloadId, val status: DownloadStatus = DownloadStatus.QUEUED) :
+    data class Queued(val id: DownloadId, final override val status: DownloadStatus = DownloadStatus.QUEUED) :
         DownloadState()
 
     /**
@@ -45,7 +66,7 @@ sealed class DownloadState {
     data class Running(
         val id: DownloadId,
         val progress: DownloadProgress,
-        val status: DownloadStatus = DownloadStatus.RUNNING
+        final override val status: DownloadStatus = DownloadStatus.RUNNING
     ) : DownloadState()
 
     /**
@@ -59,7 +80,7 @@ sealed class DownloadState {
     data class Paused(
         val id: DownloadId,
         val progress: DownloadProgress,
-        val status: DownloadStatus = DownloadStatus.PAUSED
+        final override val status: DownloadStatus = DownloadStatus.PAUSED
     ) : DownloadState()
 
     /**
@@ -73,7 +94,7 @@ sealed class DownloadState {
     data class Completed(
         val id: DownloadId,
         val fileUri: Uri?,
-        val status: DownloadStatus = DownloadStatus.COMPLETED
+        final override val status: DownloadStatus = DownloadStatus.COMPLETED
     ) : DownloadState()
 
     /**
@@ -86,7 +107,7 @@ sealed class DownloadState {
     data class Failed(
         val id: DownloadId,
         val error: Throwable?,
-        val status: DownloadStatus = DownloadStatus.FAILED
+        final override val status: DownloadStatus = DownloadStatus.FAILED
     ) : DownloadState()
 
     /**
@@ -97,6 +118,6 @@ sealed class DownloadState {
      */
     data class Cancelled(
         val id: DownloadId,
-        val status: DownloadStatus = DownloadStatus.CANCELLED
+        final override val status: DownloadStatus = DownloadStatus.CANCELLED
     ) : DownloadState()
 }

@@ -46,13 +46,13 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon :turbodownloader:testDebugUnitTest :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :turbodownloader:testDebugUnitTest :turbodownloader-torrent:testDebugUnitTest :app:testDebugUnitTest
 
       - name: Run Android lint
-        run: ./gradlew --no-daemon :turbodownloader:lintDebug :app:lintDebug
+        run: ./gradlew --no-daemon :turbodownloader:lintDebug :turbodownloader-torrent:lintDebug :app:lintDebug
 
       - name: Assemble release library and sample app
-        run: ./gradlew --no-daemon :turbodownloader:assembleRelease :app:assembleDebug
+        run: ./gradlew --no-daemon :turbodownloader:assembleRelease :turbodownloader-torrent:assembleRelease :app:assembleDebug
 
       - name: Upload release AAR
         if: success()

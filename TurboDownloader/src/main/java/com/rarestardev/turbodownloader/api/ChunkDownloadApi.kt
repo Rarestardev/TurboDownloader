@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import com.rarestardev.turbodownloader.core.DownloadManager
 import com.rarestardev.turbodownloader.listener.DownloadNotificationListener
+import com.rarestardev.turbodownloader.listener.NotificationClickListener
 import com.rarestardev.turbodownloader.service.DownloadManagerHolder
 import com.rarestardev.turbodownloader.storage.DownloadDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,10 @@ import kotlinx.coroutines.SupervisorJob
 object ChunkDownloadApi {
 
     private var listener: DownloadNotificationListener? = null
+
+    /** Java-friendly tap listener (since 1.9.0), set by `TurboDownloader.setNotificationClickListener`. */
+    @Volatile
+    internal var clickListener: NotificationClickListener? = null
 
     /**
      * Returns the process-wide [DownloadManager], creating it (and opening the database) on the

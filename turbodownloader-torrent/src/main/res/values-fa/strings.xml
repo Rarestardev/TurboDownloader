@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="turbo_torrent_channel_name">تورنت‌ها</string>
+    <string name="turbo_torrent_channel_description">وضعیت و پیشرفت دانلود تورنت</string>
+    <string name="turbo_torrent_service_title">در حال دانلود تورنت</string>
+    <plurals name="turbo_torrent_service_text">
+        <item quantity="one">%1$d تورنت فعال</item>
+        <item quantity="other">%1$d تورنت فعال</item>
+    </plurals>
+    <string name="turbo_torrent_metadata_title">در حال دریافت مشخصات تورنت…</string>
+    <string name="turbo_torrent_checking_title">در حال بررسی داده‌های دانلودشده…</string>
+    <string name="turbo_torrent_running_title">در حال دانلود تورنت %1$d%%</string>
+    <string name="turbo_torrent_saving_title">در حال ذخیره‌ی فایل‌ها…</string>
+    <string name="turbo_torrent_running_text">%1$s • %2$s • %3$d همتا</string>
+    <string name="turbo_torrent_paused_title">تورنت متوقف شد</string>
+    <string name="turbo_torrent_completed_title">دانلود تورنت تمام شد</string>
+    <string name="turbo_torrent_failed_title">دانلود تورنت ناموفق بود</string>
+    <string name="turbo_torrent_action_pause">توقف</string>
+    <string name="turbo_torrent_action_resume">ادامه</string>
+    <string name="turbo_torrent_action_cancel">لغو</string>
+</resources>

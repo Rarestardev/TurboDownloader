@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Default (English) torrent notification texts. Hosts can override any of them by declaring a
+    string with the same name in their own res/values*/strings.xml. Persian is in values-fa.
+-->
+<resources>
+    <string name="turbo_torrent_channel_name">Torrents</string>
+    <string name="turbo_torrent_channel_description">Torrent download status and progress</string>
+    <string name="turbo_torrent_service_title">Downloading torrents</string>
+    <plurals name="turbo_torrent_service_text">
+        <item quantity="one">%1$d active torrent</item>
+        <item quantity="other">%1$d active torrents</item>
+    </plurals>
+    <string name="turbo_torrent_metadata_title">Getting torrent details…</string>
+    <string name="turbo_torrent_checking_title">Checking downloaded data…</string>
+    <string name="turbo_torrent_running_title">Downloading torrent %1$d%%</string>
+    <string name="turbo_torrent_saving_title">Saving files…</string>
+    <string name="turbo_torrent_running_text">%1$s • %2$s • %3$d peers</string>
+    <string name="turbo_torrent_paused_title">Torrent paused</string>
+    <string name="turbo_torrent_completed_title">Torrent download complete</string>
+    <string name="turbo_torrent_failed_title">Torrent download failed</string>
+    <string name="turbo_torrent_action_pause">Pause</string>
+    <string name="turbo_torrent_action_resume">Resume</string>
+    <string name="turbo_torrent_action_cancel">Cancel</string>
+</resources>

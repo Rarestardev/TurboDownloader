@@ -7,16 +7,19 @@ import com.rarestardev.turbodownloader.utils.TurboConstants
 /**
  * Placeholder for a torrent engine that was never implemented.
  *
- * **Torrent downloads are not supported.** [initTorrentDownload] only writes a log line and
- * marks the object as initialized; it does not download anything. The class stays public only
+ * **This class does not download torrents.** [initTorrentDownload] only writes a log line and
+ * marks the object as initialized. Since 1.9.0 real torrent downloads (magnet links and
+ * `.torrent` files) live in the optional `turbodownloader-torrent` module: use
+ * `com.rarestardev.turbodownloader.torrent.TurboTorrent` instead. The class stays public only
  * so apps compiled against earlier releases keep linking, and it will be removed in the next
  * major version. Do not use it in new code.
  *
  * @param context unused; kept for binary compatibility.
  */
 @Deprecated(
-    message = "Torrent downloads are not implemented. This placeholder does nothing and will be " +
-        "removed in the next major version."
+    message = "This placeholder does nothing. Use TurboTorrent from the turbodownloader-torrent " +
+        "module (since 1.9.0) for magnet links and .torrent files. It will be removed in the next " +
+        "major version."
 )
 class TorrentManager(private val context: Context) {
 
@@ -28,11 +31,12 @@ class TorrentManager(private val context: Context) {
 
     /**
      * Does nothing except log a message and mark this object as initialized.
-     * No torrent engine exists; see the class documentation.
+     * Use `TurboTorrent` from the `turbodownloader-torrent` module instead; see the class
+     * documentation.
      */
     @Deprecated(
-        message = "Torrent downloads are not implemented. This method does nothing and will be " +
-            "removed in the next major version."
+        message = "This method does nothing. Use TurboTorrent from the turbodownloader-torrent " +
+            "module (since 1.9.0). It will be removed in the next major version."
     )
     fun initTorrentDownload() {
         Log.d(TurboConstants.TURBO_DOWNLOADER_LOG, "Torrent support is not implemented; ignoring.")

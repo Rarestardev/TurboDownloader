@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -66,6 +67,7 @@ fun DownloadsScreen(
     snackbarHostState: SnackbarHostState,
     onFilterChange: (DownloadFilter) -> Unit,
     onOpenSchedule: () -> Unit,
+    onOpenTorrents: () -> Unit,
     onOpenSettings: () -> Unit,
     onAdd: () -> Unit,
     onPause: (DownloadRow) -> Unit,
@@ -84,6 +86,12 @@ fun DownloadsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.downloads_title)) },
                 actions = {
+                    IconButton(onClick = onOpenTorrents) {
+                        Icon(
+                            Icons.Default.Hub,
+                            contentDescription = stringResource(R.string.cd_torrents)
+                        )
+                    }
                     IconButton(onClick = onOpenSchedule) {
                         Icon(
                             Icons.Default.Schedule,
