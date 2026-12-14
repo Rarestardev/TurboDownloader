@@ -26,7 +26,9 @@ class NotificationThrottle(private val intervalMillis: Long = DEFAULT_INTERVAL_M
         lastPosted.remove(key)
     }
 
+    /** Default values. */
     companion object {
+        /** Default minimum time between two posts of the same key: one second. */
         const val DEFAULT_INTERVAL_MILLIS = 1_000L
     }
 }

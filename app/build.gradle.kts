@@ -8,9 +8,8 @@ plugins {
 android {
     namespace = "com.rarestardev.sample"
     compileSdk {
-        version = release(37) {
-            minorApiLevel = 1
-        }
+        // Android 17 (API 37.0), the stable platform required by androidx.core 1.19.1 and OkHttp 5.5.1
+        version = release(37)
     }
 
     defaultConfig {
@@ -35,6 +34,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // The schedule screen uses java.time, which needs desugaring on API 24-25.
+        isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures {
         compose = true
@@ -52,6 +53,7 @@ kotlin {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(project(":turbodownloader"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

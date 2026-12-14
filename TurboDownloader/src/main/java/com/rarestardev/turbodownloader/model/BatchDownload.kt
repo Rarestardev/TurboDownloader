@@ -62,7 +62,9 @@ sealed class BatchItemResult {
     data class Accepted(
         override val index: Int,
         override val url: String,
+        /** Id of the new download. */
         val id: DownloadId,
+        /** Final file name used for the download, after naming rules were applied. */
         val fileName: String
     ) : BatchItemResult()
 
@@ -70,6 +72,7 @@ sealed class BatchItemResult {
     data class Rejected(
         override val index: Int,
         override val url: String,
+        /** Why the link was skipped. */
         val reason: BatchRejectReason
     ) : BatchItemResult()
 }
@@ -77,6 +80,8 @@ sealed class BatchItemResult {
 /**
  * Result of `TurboDownloader.startDownloads` / `addAllToQueues` (since 1.7.0).
  * [items] has one entry per input link, in input order.
+ *
+ * @property items one result per input link, in input order.
  */
 data class BatchDownloadResult(val items: List<BatchItemResult>) {
     /** Links that became downloads, in input order. */

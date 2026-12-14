@@ -46,6 +46,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+/**
+ * Coordinates the download queue, transfers, pause/resume/cancel, retries, the schedule window
+ * and the published states. One instance is shared by the whole process (see
+ * [com.rarestardev.turbodownloader.api.ChunkDownloadApi.get]).
+ *
+ * This is a library internal. It is public only for compatibility with earlier releases; apps
+ * should use [TurboDownloader] instead, and the constructor should never be called directly.
+ */
 class DownloadManager(
     private val dao: DownloadDao,
     private val scope: CoroutineScope,
@@ -54,6 +62,7 @@ class DownloadManager(
     private val downloader = ChunkDownloader(dao, context)
     private val networkMonitor by lazy { NetworkMonitor(context) }
     private val _state = MutableStateFlow<Map<DownloadId, DownloadState>>(emptyMap())
+    /** Live state of every known download, keyed by id. */
     val state = _state.asStateFlow()
     private val jobs = mutableMapOf<String, Job>()
 
@@ -209,6 +218,10 @@ class DownloadManager(
 
     internal fun disarmScheduleWindow() = windowWatcher.disarm()
 
+    /**
+     * Saves [request] and starts it (or holds it while a schedule window is closed).
+     * Returns the new id.
+     */
     fun enqueue(request: DownloadRequest): DownloadId {
         ensureServiceRunning()
         val id = DownloadId(UUID.randomUUID().toString())
@@ -272,6 +285,9 @@ class DownloadManager(
         }
     }
 
+    /**
+     * Pauses [id] at the user's request ([com.rarestardev.turbodownloader.state.PauseReason.MANUAL]).
+     */
     fun pause(id: DownloadId) {
         synchronized(schedulerLock) {
             manualPausedIds.add(id)
@@ -308,6 +324,9 @@ class DownloadManager(
         }
     }
 
+    /**
+     * Pauses [id] because the schedule window closed ([com.rarestardev.turbodownloader.state.PauseReason.SCHEDULE]).
+     */
     fun pauseByScheduler(id: DownloadId) {
         scope.launch(Dispatchers.IO) {
 
@@ -347,6 +366,7 @@ class DownloadManager(
         }
     }
 
+    /** Resumes [id] after the schedule window opened, unless the user paused it. */
     fun resumeByScheduler(id: DownloadId) {
         scope.launch(Dispatchers.IO) {
 
@@ -558,6 +578,11 @@ class DownloadManager(
         }
     }
 
+    /**
+     * Applies an opened schedule window.
+     *
+     * @param releaseHeldQueue true to also start items that were only added to the queue.
+     */
     fun onScheduleStart(releaseHeldQueue: Boolean = false) =
         openWindow(forced = false, releaseHeldQueue = releaseHeldQueue)
 
@@ -629,6 +654,7 @@ class DownloadManager(
         }
     }
 
+    /** Applies a closed schedule window: running downloads are paused by the scheduler. */
     fun onScheduleEnd() {
         if (!scheduleStorage.isSchedulingEnabled()) return
         Log.i(TurboConstants.TURBO_DOWNLOADER_LOG, "Applying schedule pause")
@@ -823,10 +849,12 @@ class DownloadManager(
         Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, "stop service idle.")
     }
 
+    /** Emits every stored download record whenever the database changes. */
     fun allDownloads(): Flow<List<DownloadEntity>> {
         return dao.getAllDownloads()
     }
 
+    /** Emits the stored QUEUED records whenever the database changes. */
     fun allQueuedList(): Flow<List<DownloadEntity>>{
         return dao.getAllQueuedDownloads()
     }
@@ -1043,6 +1071,9 @@ class DownloadManager(
         }
     }
 
+    /**
+     * Removes the record of the COMPLETED download [id] and, when [deleteFile] is true, its file.
+     */
     fun removeCompleted(id: DownloadId, deleteFile: Boolean) {
         scope.launch(Dispatchers.IO) {
             val entity = dao.getDownload(id.value)
@@ -1111,6 +1142,7 @@ class DownloadManager(
         }
     }
 
+    /** Saves [request] as QUEUED without starting it and returns its id. */
     suspend fun addToQueue(request: DownloadRequest): DownloadId {
         val id = DownloadId(UUID.randomUUID().toString())
 

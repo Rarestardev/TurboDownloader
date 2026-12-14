@@ -48,6 +48,9 @@ jobs:
       - name: Run unit tests
         run: ./gradlew --no-daemon :turbodownloader:testDebugUnitTest :app:testDebugUnitTest
 
+      - name: Run Android lint
+        run: ./gradlew --no-daemon :turbodownloader:lintDebug :app:lintDebug
+
       - name: Assemble release library and sample app
         run: ./gradlew --no-daemon :turbodownloader:assembleRelease :app:assembleDebug
 
@@ -68,5 +71,6 @@ jobs:
           path: |
             **/build/reports/tests/
             **/build/test-results/
+            **/build/reports/lint-results-*.html
           if-no-files-found: ignore
           retention-days: 7

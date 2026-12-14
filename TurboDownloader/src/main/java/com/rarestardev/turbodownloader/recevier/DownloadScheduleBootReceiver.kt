@@ -21,6 +21,7 @@ import com.rarestardev.turbodownloader.utils.TurboConstants
  */
 class DownloadScheduleBootReceiver : BroadcastReceiver() {
 
+    /** Re-arms the saved schedule window after the event in [intent]. */
     override fun onReceive(context: Context, intent: Intent) {
         val scheduler = DownloadScheduler(context)
         when (intent.action) {

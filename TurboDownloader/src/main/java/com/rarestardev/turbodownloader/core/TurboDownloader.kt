@@ -26,6 +26,27 @@ import com.rarestardev.turbodownloader.utils.NetworkMonitor
 import com.rarestardev.turbodownloader.utils.TurboConstants
 import com.rarestardev.turbodownloader.utils.OemBackgroundRestrictions
 
+/**
+ * Public entry point of the library: a resumable, multi-threaded download manager.
+ *
+ * Create it with [Builder]:
+ *
+ * ```kotlin
+ * val downloader = TurboDownloader.Builder(context)
+ *     .setThread(8)
+ *     .build()
+ *
+ * lifecycleScope.launch {
+ *     val id = downloader.startDownload("https://example.com/video.mp4", "video.mp4")
+ * }
+ * ```
+ *
+ * Every instance shares one process-wide download manager, database and foreground service,
+ * so several instances see the same downloads. Files are saved in the public `Download`
+ * folder (optionally in a `destinationSubfolder`): through MediaStore on Android 10 and later,
+ * and with the `WRITE_EXTERNAL_STORAGE` permission, which the host app must request, below
+ * Android 10. Observe progress with [downloadState].
+ */
 class TurboDownloader private constructor(
     private val context: Context,
     private val threadCount: Int,
@@ -44,6 +65,7 @@ class TurboDownloader private constructor(
     }
     private var notificationListener: DownloadNotificationListener? = null
     private var connectionListener: NetworkConnectionListener? = null
+    @Suppress("DEPRECATION")
     private val torrentManager = TorrentManager(context)
     private val networkMonitor by lazy { NetworkMonitor(context) }
 
@@ -52,12 +74,19 @@ class TurboDownloader private constructor(
     }
 
     /**
-     * Enables or disables torrent download capability.
-     * When set to true, it initializes the torrent engine if not already initialized.
+     * Has no effect: torrent downloads are not implemented.
+     *
+     * Setting it to true only marks the placeholder [TorrentManager] as initialized. The
+     * property stays for binary compatibility and will be removed in the next major version.
      */
+    @Deprecated(
+        message = "Torrent downloads are not implemented. This flag has no effect and will be " +
+            "removed in the next major version."
+    )
     var enableTorrent: Boolean = false
         set(value) {
             field = value
+            @Suppress("DEPRECATION")
             if (value && !torrentManager.isInitialized) {
                 torrentManager.initTorrentDownload()
             }
@@ -66,6 +95,7 @@ class TurboDownloader private constructor(
     /**
      * Internal getter for TorrentManager used for unit testing.
      */
+    @Suppress("DEPRECATION")
     internal fun getTorrentManager() = torrentManager
 
     /**
@@ -380,6 +410,11 @@ class TurboDownloader private constructor(
         fileName: String? = null
     ): DownloadId = addToQueues(url, fileName, null)
 
+    /**
+     * Pauses [id] and stops its transfer. The saved bytes are kept and [resume] continues from
+     * them. A download paused this way is not resumed automatically by
+     * the schedule window or the concurrency limit.
+     */
     fun pause(id: DownloadId) = manager.pause(id)
 
     /**
@@ -389,16 +424,45 @@ class TurboDownloader private constructor(
      */
     fun resume(id: DownloadId) = manager.resume(id)
 
+    /**
+     * Removes the record of the COMPLETED download [id]; other states are ignored (use [cancel]).
+     *
+     * @param withFile true to also delete the saved file from the `Download` folder. The file is
+     * deleted only while the completed state is still in [downloadState] (the process that
+     * finished the download); after a process restart only the record is removed.
+     */
     fun removeDownloadFile(id: DownloadId, withFile: Boolean) =
         manager.removeCompleted(id, withFile)
 
+    /**
+     * Cancels [id] in any state. The transfer is stopped and its partial data, chunk rows and
+     * database record are deleted. A file already saved by a completed download is not touched.
+     */
     suspend fun cancel(id: DownloadId) = manager.cancel(id)
+
+    /**
+     * Cleans up temporary data of completed and cancelled downloads. Call it when this
+     * instance is no longer needed (for example in `onDestroy`). Downloads keep running in the
+     * foreground service; the shared manager stays usable by other instances.
+     */
     fun release() = manager.release()
+
+    /**
+     * Live state of every known download, keyed by [DownloadId]. Collect it to update the UI.
+     * The map is empty until a download is started or restored.
+     */
     fun downloadState() = manager.state
+
+    /** Emits every stored download record whenever the database changes. */
     fun getAllDownloads() = manager.allDownloads()
 
+    /** Emits the stored records whose status is QUEUED whenever the database changes. */
     fun queuedListDownload() = manager.allQueuedList()
 
+    /**
+     * Formats a speed in bytes per second, for example `2.3 MB/s`, when the builder enabled
+     * [Builder.setShowFormatter]; otherwise returns the raw number.
+     */
     fun formatSpeed(speed: Long): String {
         return if (showFormatter) {
             FormatUtils.formatSpeed(speed)
@@ -407,6 +471,10 @@ class TurboDownloader private constructor(
         }
     }
 
+    /**
+     * Formats a remaining time in seconds, for example `3m 20s`, when the builder enabled
+     * [Builder.setShowFormatter]; otherwise returns the raw number.
+     */
     fun formatEta(eta: Long): String {
         return if (showFormatter) {
             FormatUtils.formatEta(eta)
@@ -415,11 +483,16 @@ class TurboDownloader private constructor(
         }
     }
 
+    /**
+     * Receives taps on the download notifications. The listener is process-wide: the last one
+     * set by any instance wins.
+     */
     fun setNotificationListener(listener: DownloadNotificationListener) {
         this.notificationListener = listener
         ChunkDownloadApi.setNotificationListener(listener)
     }
 
+    /** Receives the network-wait callbacks of [startDownload] and [startDownloads]. */
     fun setNetworkConnectionListener(listener: NetworkConnectionListener) {
         this.connectionListener = listener
     }
@@ -428,21 +501,6 @@ class TurboDownloader private constructor(
         return url.substringAfterLast('.', "").substringBefore('?')
     }
 
-    /**
-     * Turns scheduling on or off after this object already exists.
-     *
-     * The choice is saved. Turning it on applies the saved window again.
-     * Turning it off keeps that window but stops enforcing it. Downloads paused by the
-     * window may continue. Items placed in the queue stay there until an explicit start.
-     * A download paused by the user stays paused.
-     * [setSchedule], [clearSchedule], and [reconcileSchedule] require scheduling to be on.
-     */
-    /**
-     * When true, the download service stops and [setScheduledQueueFinishedListener] runs
-     * after every download released by a schedule start has completed successfully.
-     * Default is false. This is not a builder option. An empty queue, a single completion
-     * while others remain, a failure, a pause, or the window ending by itself does not fire it.
-     */
     /**
      * How many files may transfer at the same time. This is separate from the builder
      * thread count, which is how many chunks one file uses. Default is 1. Valid values are 1 through 5.
@@ -457,14 +515,33 @@ class TurboDownloader private constructor(
             manager.applyMaxConcurrentDownloads(value)
         }
 
+    /**
+     * When true, the download service stops and [setScheduledQueueFinishedListener] runs
+     * after every download released by a schedule start has completed successfully.
+     * Default is false. This is not a builder option. An empty queue, a single completion
+     * while others remain, a failure, a pause, or the window ending by itself does not fire it.
+     */
     var finishAfterScheduledQueue: Boolean
         get() = scheduler.isFinishAfterScheduledQueue()
         set(value) = scheduler.setFinishAfterScheduledQueue(value)
 
+    /**
+     * Called when every download released by a schedule start has completed and
+     * [finishAfterScheduledQueue] is true. Pass null to remove the listener.
+     */
     fun setScheduledQueueFinishedListener(listener: ScheduledQueueFinishedListener?) {
         queueFinishedListener = listener
     }
 
+    /**
+     * Turns scheduling on or off after this object already exists.
+     *
+     * The choice is saved. Turning it on applies the saved window again.
+     * Turning it off keeps that window but stops enforcing it. Downloads paused by the
+     * window may continue. Items placed in the queue stay there until an explicit start.
+     * A download paused by the user stays paused.
+     * [setSchedule], [clearSchedule], and [reconcileSchedule] require scheduling to be on.
+     */
     var scheduleEnabled: Boolean
         get() = scheduler.isSchedulingEnabled()
         set(value) {
@@ -528,8 +605,13 @@ class TurboDownloader private constructor(
     /** Saved window, including one that is kept while [scheduleEnabled] is false. */
     fun currentSchedule(): DownloadSchedule? = scheduler.peek()
 
+    /** The last schedule alarm (start or end) that was delivered, or null when none was. */
     fun lastScheduleSignal(): ScheduleSignalRecord? = scheduler.lastSignal()
 
+    /**
+     * Whether exact alarms are allowed (needed on Android 12+ for the schedule window to open on
+     * time in the background) and the settings intent that requests them.
+     */
     fun exactAlarmAccess(): ExactAlarmAccess = scheduler.exactAlarmAccess()
 
     /**
@@ -622,6 +704,11 @@ class TurboDownloader private constructor(
         const val NETWORK_WAIT_STEP_MILLIS = 5_000L
     }
 
+    /**
+     * Configures and creates a [TurboDownloader].
+     *
+     * @param context any context; the application context is kept.
+     */
     class Builder(private val context: Context) {
         private var threadCount: Int = 4
         private var showFormatter: Boolean = false
@@ -629,14 +716,27 @@ class TurboDownloader private constructor(
         private var scheduleOverride: Boolean? = null
         private var retryPolicy: RetryPolicy = RetryPolicy()
 
+        /**
+         * When true, the chunk count of each file is picked from its size (1 chunk below 50 MB, up
+         * to 16 for files of 2 GB or more) instead of [setThread]. Default: false.
+         */
         fun setAutoThreading(enabled: Boolean) = apply {
             autoThreading = enabled
         }
 
+        /**
+         * When true, [formatSpeed] and [formatEta] return readable text (`2.3 MB/s`, `3m 20s`)
+         * instead of raw numbers. Default: false.
+         */
         fun setShowFormatter(enabled: Boolean) = apply {
             showFormatter = enabled
         }
 
+        /**
+         * Number of byte-range chunks downloaded in parallel for one file, from 1 to 16.
+         * Default: 4. Use 1 for servers that do not support HTTP range requests. This is separate
+         * from [maxConcurrentDownloads], which limits how many files transfer at once.
+         */
         fun setThread(count: Int) = apply {
             threadCount = count
         }
@@ -655,6 +755,11 @@ class TurboDownloader private constructor(
          */
         fun setRetryPolicy(policy: RetryPolicy) = apply { retryPolicy = policy }
 
+        /**
+         * Creates the downloader.
+         *
+         * @throws IllegalArgumentException when the thread count is not between 1 and 16.
+         */
         fun build(): TurboDownloader {
             if (threadCount <= 0)
                 throw IllegalArgumentException("Thread count must be greater than 0")

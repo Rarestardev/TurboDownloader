@@ -7,27 +7,39 @@ import androidx.room.Query
 import com.rarestardev.turbodownloader.state.DownloadStatus
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * Room access to the `downloads` and `chunks` tables.
+ *
+ * This is a library internal. It is public only for compatibility with earlier releases; apps
+ * should use [com.rarestardev.turbodownloader.core.TurboDownloader] instead.
+ */
 @Dao
 interface DownloadDao {
 
+    /** Inserts or replaces a download row. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDownload(download: DownloadEntity)
 
+    /** Inserts or replaces a chunk row. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChunk(chunk: ChunkEntity)
 
+    /** Returns the download row with [id], or null. */
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getDownload(id: String): DownloadEntity?
 
+    /** Returns the chunk rows of the download [id]. */
     @Query("SELECT * FROM chunks WHERE downloadId = :id")
     suspend fun getChunks(id: String): List<ChunkEntity>
 
+    /** Sets the status name of the download [id]. */
     @Query("UPDATE downloads SET status = :status WHERE id = :id")
     suspend fun updateStatus(
         id: String,
         status: String
     )
 
+    /** Sets the status and pause reason names of the download [id]. */
     @Query("""
         UPDATE downloads
         SET status = :status,
@@ -40,6 +52,7 @@ interface DownloadDao {
         reason: String
     )
 
+    /** Returns every download row once. */
     @Query("SELECT * FROM downloads")
     suspend fun getAllDownloadsOnce(): List<DownloadEntity>
 
@@ -73,17 +86,21 @@ interface DownloadDao {
         lastModified: String?
     )
 
+    /** Emits every download row whenever the table changes. */
     @Query("SELECT * FROM downloads")
     fun getAllDownloads(): Flow<List<DownloadEntity>>
 
+    /** Emits the download rows with [status] (QUEUED by default) whenever the table changes. */
     @Query("SELECT * FROM downloads WHERE status = :status")
     fun getAllQueuedDownloads(
         status: DownloadStatus = DownloadStatus.QUEUED
     ): Flow<List<DownloadEntity>>
 
+    /** Deletes the chunk rows of the download [id]. */
     @Query("DELETE FROM chunks WHERE downloadId = :id")
     suspend fun deleteChunks(id: String)
 
+    /** Deletes the download row [id]. */
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteDownload(id: String)
 }

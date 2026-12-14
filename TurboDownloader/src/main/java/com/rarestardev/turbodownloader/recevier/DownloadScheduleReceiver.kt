@@ -14,8 +14,13 @@ import com.rarestardev.turbodownloader.service.NotificationHelper
 import com.rarestardev.turbodownloader.storage.DownloadScheduleStorage
 import com.rarestardev.turbodownloader.utils.TurboConstants
 
+/**
+ * Receives the start and end alarms of the download schedule window, applies them to the
+ * download manager and starts the download service. Registered in the library manifest; not exported.
+ */
 class DownloadScheduleReceiver : BroadcastReceiver() {
 
+    /** Handles [ACTION_START] and [ACTION_END]; other actions are ignored. */
     override fun onReceive(context: Context, intent: Intent) {
         val signal = when (intent.action) {
             ACTION_START -> ScheduleSignal.START
@@ -68,10 +73,13 @@ class DownloadScheduleReceiver : BroadcastReceiver() {
         }
     }
 
+    /** Alarm actions handled by this receiver. */
     companion object {
+        /** Action of the alarm that opens the schedule window. */
         const val ACTION_START =
             "com.rarestardev.turbodownloader.SCHEDULE_START"
 
+        /** Action of the alarm that closes the schedule window. */
         const val ACTION_END =
             "com.rarestardev.turbodownloader.SCHEDULE_END"
     }

@@ -8,8 +8,13 @@ import com.rarestardev.turbodownloader.api.ChunkDownloadApi
 import com.rarestardev.turbodownloader.service.NotificationHelper.ACTION_CLICK
 import com.rarestardev.turbodownloader.state.DownloadId
 
+/**
+ * Receives the actions of the download notifications (pause, resume, cancel, tap) and
+ * forwards them to [DownloadService]. Registered in the library manifest; not exported.
+ */
 class DownloadReceiver : BroadcastReceiver() {
 
+    /** Forwards the notification action in [intent] to the download service. */
     override fun onReceive(
         context: Context,
         intent: Intent

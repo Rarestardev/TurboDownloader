@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,6 +45,7 @@ fun AddDownloadSheet(
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     var url by remember { mutableStateOf("") }
     var fileName by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -56,7 +58,7 @@ fun AddDownloadSheet(
 
     fun requireUrls(): List<String>? {
         if (links.isEmpty()) {
-            onMessage(context.getString(R.string.add_url_required))
+            onMessage(resources.getString(R.string.add_url_required))
             return null
         }
         return links
@@ -104,7 +106,7 @@ fun AddDownloadSheet(
                         onClick = {
                             val pasted = clipboardText(context)
                             if (pasted.isNullOrEmpty()) {
-                                onMessage(context.getString(R.string.add_clipboard_empty))
+                                onMessage(resources.getString(R.string.add_clipboard_empty))
                             } else {
                                 // Pasting again adds another line, so a season can be built up.
                                 url = if (url.isBlank()) pasted else url.trimEnd() + "\n" + pasted

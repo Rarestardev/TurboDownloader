@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@Suppress("DEPRECATION") // enableTorrent is deprecated; these tests keep its old behavior covered.
 class TurboDownloaderTest {
 
     @Before

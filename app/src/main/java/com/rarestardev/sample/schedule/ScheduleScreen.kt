@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.rarestardev.sample.R
@@ -67,6 +68,7 @@ fun ScheduleRoute(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var revision by remember { mutableIntStateOf(0) }
@@ -90,8 +92,8 @@ fun ScheduleRoute(
         lastSignalLabel = lastSignal?.let { record ->
             val whenText = ScheduleClock.formatDateTime(record.atMillis, zone, locale)
             when (record.signal) {
-                ScheduleSignal.START -> context.getString(R.string.schedule_event_start, whenText)
-                ScheduleSignal.END -> context.getString(R.string.schedule_event_end, whenText)
+                ScheduleSignal.START -> resources.getString(R.string.schedule_event_start, whenText)
+                ScheduleSignal.END -> resources.getString(R.string.schedule_event_end, whenText)
             }
         },
         schedulingEnabled = schedulingEnabled,
