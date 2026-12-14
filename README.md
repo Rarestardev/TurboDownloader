@@ -619,6 +619,8 @@ TurboDownloader was developed for and is used in production by **Ertebat Gostara
 
 TurboDownloader is licensed under the [Apache License 2.0](LICENSE).
 
+Copyright 2026 Soheyl Darzi and Ertebat Gostaran Ronak. See [NOTICE](NOTICE).
+
 ## Author
 
 **Soheyl Darzi**  
