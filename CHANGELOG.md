@@ -51,6 +51,16 @@ what has and has not been verified.
   for identity encoding.
 - Sample app: asks for `WRITE_EXTERNAL_STORAGE` on Android 9 and lower. Without it the file
   downloaded but could not be saved to `Download`.
+- `removeDownloadFile(id, true)` (`DownloadManager.removeCompleted`) no longer throws a
+  `ClassCastException` when the completed state has no file Uri: the record is removed, no file is
+  deleted, and delete failures are logged instead of crashing the library coroutine.
+- `startDownload(url)` and `addToQueues(url)` (and their Java `...Async` forms) without a file
+  name used to save `file_<time>.<ext>`. The name is now taken from the `Content-Disposition`
+  header (`filename*` RFC 5987 or `filename`) of the HEAD response, else the last path segment
+  of the URL (percent-decoded, query and fragment removed). Illegal characters become `_`, the
+  length is limited to 200, a missing extension is added from `Content-Type`, and
+  `file_<time>` remains the last resort. Names you pass are unchanged and a name that already
+  exists is still handled by MediaStore (`name (1).ext`). Public API unchanged; the helper is internal.
 
 ### Changed
 

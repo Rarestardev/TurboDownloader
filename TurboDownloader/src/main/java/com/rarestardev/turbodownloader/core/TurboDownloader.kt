@@ -153,6 +153,15 @@ class TurboDownloader private constructor(
      * is saved in the `Download` root. The folder is stored with the download, so a queued,
      * paused or failed download resumed later (even after the process was killed or the device
      * restarted) still finishes in it. No extra storage permission is needed.
+     * @param fileName name of the saved file. When null or blank the library chooses one since
+     * 1.9.0 (before, it was `file_<time>.<ext>`): the `filename*` / `filename` of the
+     * `Content-Disposition` header of the HEAD response, else the last path segment of the URL
+     * (percent-decoded, without query and fragment), cleaned of `\ / : * ? " < > |` and control
+     * characters and limited to 200 characters; an extension from `Content-Type` is added when
+     * the name has none, and `file_<time>` is the last resort. A name that already exists in
+     * the destination folder is handled as for a name you pass yourself (`name (1).ext` on
+     * Android 10+). The name is known once the HEAD request has answered, a moment after this
+     * call returns; read it from the download list. A name you pass is used exactly as given.
      * @return the new download id, or null when no network appeared in time.
      */
     suspend fun startDownload(
@@ -160,8 +169,8 @@ class TurboDownloader private constructor(
         fileName: String? = null,
         destinationSubfolder: String? = null
     ): DownloadId? {
-        val ext = extractExtension(url)
-        val finalName = fileName ?: "file_${System.currentTimeMillis()}.$ext"
+        val givenName = fileName?.takeIf { it.isNotBlank() }
+        val finalName = givenName ?: UNNAMED_PLACEHOLDER
 
         if (awaitNetworkForStart()) {
             val request = DownloadRequest(
@@ -169,9 +178,9 @@ class TurboDownloader private constructor(
                 fileName = finalName,
                 threadCount = threadCount,
                 autoThreading = autoThreading,
-                destinationSubfolder = cleanSubfolder(destinationSubfolder, finalName)
+                destinationSubfolder = cleanSubfolder(destinationSubfolder, givenName ?: url)
             )
-            return manager.enqueue(request)
+            return manager.enqueue(request, nameFromServer = givenName == null)
         }
         Log.e(
             TurboConstants.TURBO_DOWNLOADER_LOG,
@@ -412,24 +421,26 @@ class TurboDownloader private constructor(
      * @param destinationSubfolder optional folder inside the public `Download` folder (since
      * 1.8.0), stored with the queued row; same rules as in [startDownload]. Null keeps the
      * `Download` root.
+     * @param fileName name of the saved file; when null or blank it is chosen like in
+     * [startDownload] (since 1.9.0).
      */
     suspend fun addToQueues(
         url: String,
         fileName: String? = null,
         destinationSubfolder: String? = null
     ): DownloadId {
-        val ext = extractExtension(url)
-        val finalName = fileName ?: "file_${System.currentTimeMillis()}.$ext"
+        val givenName = fileName?.takeIf { it.isNotBlank() }
+        val finalName = givenName ?: UNNAMED_PLACEHOLDER
 
         val request = DownloadRequest(
             uri = url,
             fileName = finalName,
             threadCount = threadCount,
             autoThreading = autoThreading,
-            destinationSubfolder = cleanSubfolder(destinationSubfolder, finalName)
+            destinationSubfolder = cleanSubfolder(destinationSubfolder, givenName ?: url)
         )
 
-        val downloadId = manager.addToQueue(request)
+        val downloadId = manager.addToQueue(request, nameFromServer = givenName == null)
 
         return downloadId
     }
@@ -668,9 +679,6 @@ class TurboDownloader private constructor(
         this.connectionListener = listener
     }
 
-    private fun extractExtension(url: String): String {
-        return url.substringAfterLast('.', "").substringBefore('?')
-    }
 
     /**
      * How many files may transfer at the same time. This is separate from the builder
@@ -870,6 +878,9 @@ class TurboDownloader private constructor(
     internal companion object {
         /** Network checks made by [startDownload] and a scheduled start before giving up. */
         const val NETWORK_WAIT_ATTEMPTS = 5
+
+        /** Stands in for the file name until the HEAD response names the download (see `FileNameResolver`). */
+        const val UNNAMED_PLACEHOLDER = "download"
 
         /** Longest wait for a network between two checks of [startDownload] or a scheduled start. */
         const val NETWORK_WAIT_STEP_MILLIS = 5_000L

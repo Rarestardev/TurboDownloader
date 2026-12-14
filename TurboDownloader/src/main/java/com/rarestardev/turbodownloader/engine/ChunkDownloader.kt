@@ -40,6 +40,20 @@ data class RemoteFileInfo(
 )
 
 /**
+ * What the HEAD response says about a URL (library internal): [info] plus the headers and the
+ * final URL used to choose a file name when the caller gave none (see
+ * [com.rarestardev.turbodownloader.utils.FileNameResolver]).
+ *
+ * @property finalUrl URL of the response after redirects.
+ */
+internal data class RemoteHead(
+    val info: RemoteFileInfo,
+    val contentDisposition: String?,
+    val contentType: String?,
+    val finalUrl: String?
+)
+
+/**
  * Downloads one file as several byte-range chunks in parallel and merges them.
  *
  * Resume model (since 1.6.0):
@@ -72,17 +86,29 @@ class ChunkDownloader(
      * the planned size was wrong and `If-Range` never matched: the first chunk answered 200 and
      * the download failed with [RemoteFileChangedException].
      */
-    suspend fun fetchRemoteInfo(url: String): RemoteFileInfo {
+    suspend fun fetchRemoteInfo(url: String): RemoteFileInfo = fetchRemoteHead(url).info
+
+    /**
+     * Same HEAD request as [fetchRemoteInfo], also returning `Content-Disposition`,
+     * `Content-Type` and the URL after redirects. Used to name a download whose caller gave
+     * no file name (since 1.9.0).
+     */
+    internal suspend fun fetchRemoteHead(url: String): RemoteHead {
         val request = Request.Builder()
             .url(url)
             .head()
             .header(ACCEPT_ENCODING, IDENTITY_ENCODING)
             .build()
         client.newCall(request).execute().use { response ->
-            return RemoteFileInfo(
-                size = response.header("Content-Length")?.toLongOrNull() ?: -1,
-                etag = response.header("ETag"),
-                lastModified = response.header("Last-Modified")
+            return RemoteHead(
+                info = RemoteFileInfo(
+                    size = response.header("Content-Length")?.toLongOrNull() ?: -1,
+                    etag = response.header("ETag"),
+                    lastModified = response.header("Last-Modified")
+                ),
+                contentDisposition = response.header("Content-Disposition"),
+                contentType = response.header("Content-Type"),
+                finalUrl = response.request.url.toString()
             )
         }
     }

@@ -29,6 +29,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        // android.jar stubs return defaults (Log, Intent, ...) so JVM tests can drive the manager.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 // JitPack sets JITPACK=true. It keeps the coordinate com.github.RareStarDev:TurboDownloader.

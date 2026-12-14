@@ -32,7 +32,7 @@ listener callbacks and `String` ids). **1.8.0 remains the latest stable release.
 
 **Tested**
 
-- Unit tests: core 98, torrent module 22, sample app 8. All pass.
+- Unit tests: core 138, torrent module 22, sample app 8. All pass.
 - Android lint: 0 errors.
 - Torrent downloads verified with a local swarm (a seeder and a leecher running on the device) on
   Android 17 (API 37) and Android 9 (API 28): 7 tests passed, 1 skipped.
@@ -47,14 +47,27 @@ listener callbacks and `String` ids). **1.8.0 remains the latest stable release.
 
 **Not yet verified**
 
-- **Public internet torrents:** downloading from real public swarms over the internet has not been
-  tested, because the public tracker used for the test was not reachable from the test network. The
-  engine logic is the same one that passed with the local swarm. If you try a public magnet link or
+- **Public internet torrents:** downloading from real public swarms over the internet has still not
+  been verified. An attempt with a small public-domain Internet Archive torrent (it lists web seeds)
+  on an Android 17 emulator transferred 0 bytes in 240 s: the archive.org tracker port was not
+  reachable from the test network and no web-seed data arrived. A second attempt with a public magnet
+  link was stopped before it finished, so that result is unknown. The engine logic is the same one
+  that passed with the local swarm. The opt-in test is
+  `TorrentInternetSmokeTest` (`-e torrentInternet true`, optional `-e torrentUrl <url or magnet>`,
+  `-e torrentComplete true`); it is skipped by default. If you try a public magnet link or
   `.torrent` file, please report the result in a
   [GitHub issue](https://github.com/Rarestardev/TurboDownloader/issues).
-- **Pause/resume test on API 37:** the 58 MB pause/resume instrumented test on API 37 timed out
-  because of a slow network (about 87 KB/s). This was not a code failure; the same test passed on
-  API 28.
+
+**Fixed after 1.9.0-rc1 (unreleased)**
+
+- `removeDownloadFile(id, true)` no longer crashes when the completed download has no file Uri;
+  the record is removed and nothing is deleted.
+- `startDownload(url)` and `addToQueues(url)` without a file name now save the file under a real
+  name: the `Content-Disposition` file name, else the last path segment of the URL
+  (percent-decoded, no query), with an extension from `Content-Type` when it has none, instead of
+  `file_<time>`. Verified on an Android 17 emulator against a local HTTP server.
+- The 58 MB pause/resume test on API 37 passed in the latest run (it only timed out earlier because
+  of a slow network).
 
 Feedback on any of these points is welcome in
 [GitHub issues](https://github.com/Rarestardev/TurboDownloader/issues).

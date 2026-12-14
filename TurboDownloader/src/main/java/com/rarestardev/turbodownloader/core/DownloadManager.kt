@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import com.rarestardev.turbodownloader.engine.ChunkDownloader
 import com.rarestardev.turbodownloader.engine.NonRetryableDownloadException
 import com.rarestardev.turbodownloader.engine.RemoteFileInfo
+import com.rarestardev.turbodownloader.engine.RemoteHead
 import com.rarestardev.turbodownloader.engine.RemoteInfoPolicy
 import com.rarestardev.turbodownloader.model.DownloadProgress
 import com.rarestardev.turbodownloader.model.DownloadRequest
@@ -24,6 +25,7 @@ import com.rarestardev.turbodownloader.storage.DownloadDao
 import com.rarestardev.turbodownloader.storage.DownloadEntity
 import com.rarestardev.turbodownloader.storage.DownloadScheduleStorage
 import com.rarestardev.turbodownloader.utils.DownloadTempFiles
+import com.rarestardev.turbodownloader.utils.FileNameResolver
 import com.rarestardev.turbodownloader.utils.NetworkMonitor
 import com.rarestardev.turbodownloader.utils.SpeedCalculator
 import com.rarestardev.turbodownloader.utils.TurboConstants
@@ -222,7 +224,14 @@ class DownloadManager(
      * Saves [request] and starts it (or holds it while a schedule window is closed).
      * Returns the new id.
      */
-    fun enqueue(request: DownloadRequest): DownloadId {
+    fun enqueue(request: DownloadRequest): DownloadId = enqueue(request, nameFromServer = false)
+
+    /**
+     * [enqueue] that can choose the file name itself (since 1.9.0). When [nameFromServer] is true
+     * [DownloadRequest.fileName] is only a placeholder: the saved name comes from the HEAD
+     * response and the URL (see [FileNameResolver]).
+     */
+    internal fun enqueue(request: DownloadRequest, nameFromServer: Boolean): DownloadId {
         ensureServiceRunning()
         val id = DownloadId(UUID.randomUUID().toString())
 
@@ -230,7 +239,9 @@ class DownloadManager(
             // HEAD: size + ETag/Last-Modified. The validators are stored for If-Range on resume.
             // A failed HEAD no longer crashes the app: the size is looked up again when the
             // transfer starts, inside the retry loop (see RemoteInfoPolicy).
-            val entity = buildQueuedEntity(id, request, fetchRemoteInfoOrUnknown(request.uri))
+            val head = fetchRemoteHeadOrUnknown(request.uri)
+            val named = if (nameFromServer) request.withServerName(head) else request
+            val entity = buildQueuedEntity(id, named, head.info)
 
             Log.d(
                 TurboConstants.TURBO_DOWNLOADER_LOG,
@@ -1018,8 +1029,12 @@ class DownloadManager(
      * [RemoteInfoPolicy.UNKNOWN], so [enqueue] / [addToQueue] still save the download and the
      * size is looked up again by [resolveRemoteInfo] when the transfer starts.
      */
-    private suspend fun fetchRemoteInfoOrUnknown(url: String): RemoteFileInfo = try {
-        downloader.fetchRemoteInfo(url)
+    private suspend fun fetchRemoteInfoOrUnknown(url: String): RemoteFileInfo =
+        fetchRemoteHeadOrUnknown(url).info
+
+    /** Same as [fetchRemoteInfoOrUnknown], keeping the headers that name the file. */
+    private suspend fun fetchRemoteHeadOrUnknown(url: String): RemoteHead = try {
+        downloader.fetchRemoteHead(url)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -1027,7 +1042,22 @@ class DownloadManager(
             TurboConstants.TURBO_DOWNLOADER_LOG,
             "HEAD request failed, the size is looked up again when the transfer starts: ${e.message}"
         )
-        RemoteInfoPolicy.UNKNOWN
+        RemoteHead(RemoteInfoPolicy.UNKNOWN, null, null, null)
+    }
+
+    /**
+     * Replaces the placeholder name of this request with the name chosen by [FileNameResolver]
+     * from the HEAD response (a failed HEAD leaves only the URL to go on).
+     */
+    private fun DownloadRequest.withServerName(head: RemoteHead): DownloadRequest {
+        val name = FileNameResolver.resolve(
+            url = uri,
+            finalUrl = head.finalUrl,
+            contentDisposition = head.contentDisposition,
+            contentType = head.contentType
+        )
+        Log.d(TurboConstants.TURBO_DOWNLOADER_LOG, "No file name given, saving as: $name")
+        return copy(fileName = name)
     }
 
     /**
@@ -1073,6 +1103,10 @@ class DownloadManager(
 
     /**
      * Removes the record of the COMPLETED download [id] and, when [deleteFile] is true, its file.
+     *
+     * The record is always removed. The file is deleted only when the completed state still
+     * knows its Uri; a null Uri (for example the file could not be indexed, or the state was
+     * restored after a restart) means there is nothing to delete and is not an error.
      */
     fun removeCompleted(id: DownloadId, deleteFile: Boolean) {
         scope.launch(Dispatchers.IO) {
@@ -1094,22 +1128,38 @@ class DownloadManager(
             DownloadTempFiles.deleteTempDir(context, id.value)
 
             if (deleteFile && currentState is DownloadState.Completed) {
-                val fileUri: Uri =
-                    (currentState.fileUri ?: "") as Uri
-                try {
-                    val deleted = context.contentResolver.delete(fileUri, null, null)
-                    if (deleted == 0) {
-                        if (fileUri.scheme == "file") {
-                            val file = File(requireNotNull(fileUri.path))
-                            if (file.exists()) file.delete()
-                        }
-                    }
-                } catch (e: SecurityException) {
-                    Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, "Cannot delete file: ${e.message}")
+                val fileUri: Uri? = currentState.fileUri
+                if (fileUri == null) {
+                    Log.w(
+                        TurboConstants.TURBO_DOWNLOADER_LOG,
+                        "No file Uri for this download; the record was removed, no file was deleted"
+                    )
+                } else {
+                    deleteSavedFile(fileUri)
                 }
             }
 
             stopServiceIfIdle()
+        }
+    }
+
+    /**
+     * Deletes the file behind [fileUri] (a `content://` MediaStore Uri, or a `file://` Uri when
+     * indexing failed). Never throws: a missing path, a denied delete or a revoked Uri are logged.
+     */
+    private fun deleteSavedFile(fileUri: Uri) {
+        try {
+            val deleted = context.contentResolver.delete(fileUri, null, null)
+            if (deleted == 0 && fileUri.scheme == "file") {
+                fileUri.path?.let { path ->
+                    val file = File(path)
+                    if (file.exists()) file.delete()
+                }
+            }
+        } catch (e: SecurityException) {
+            Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, "Cannot delete file: ${e.message}")
+        } catch (e: RuntimeException) {
+            Log.e(TurboConstants.TURBO_DOWNLOADER_LOG, "Cannot delete file: ${e.message}")
         }
     }
 
@@ -1143,15 +1193,20 @@ class DownloadManager(
     }
 
     /** Saves [request] as QUEUED without starting it and returns its id. */
-    suspend fun addToQueue(request: DownloadRequest): DownloadId {
+    suspend fun addToQueue(request: DownloadRequest): DownloadId =
+        addToQueue(request, nameFromServer = false)
+
+    /** [addToQueue] that can choose the file name itself; see [enqueue] (since 1.9.0). */
+    internal suspend fun addToQueue(request: DownloadRequest, nameFromServer: Boolean): DownloadId {
         val id = DownloadId(UUID.randomUUID().toString())
 
         // HEAD: size + ETag/Last-Modified. The validators are stored for If-Range on resume.
         // A failed HEAD does not throw to the caller: the size is looked up again when the
         // download is started (see RemoteInfoPolicy).
-        val remote = withContext(Dispatchers.IO) {
-            fetchRemoteInfoOrUnknown(request.uri)
+        val head = withContext(Dispatchers.IO) {
+            fetchRemoteHeadOrUnknown(request.uri)
         }
+        val remote = head.info
         val totalSize = remote.size
 
         val actualThreadCount = RemoteInfoPolicy.chunkCountFor(
@@ -1166,7 +1221,7 @@ class DownloadManager(
         val entity = DownloadEntity(
             id = id.value,
             url = request.uri,
-            fileName = request.fileName,
+            fileName = if (nameFromServer) request.withServerName(head).fileName else request.fileName,
             totalBytes = totalSize,
             chunkCount = actualThreadCount,
             status = DownloadStatus.QUEUED,
