@@ -5,6 +5,53 @@ and the JitPack version (`com.github.RareStarDev:TurboDownloader:<version>`). En
 older than 1.6.0 were not kept in the README; see the
 [GitHub releases and tags](https://github.com/Rarestardev/TurboDownloader/releases) for those.
 
+## Unreleased
+
+The library version stays 1.8.0 until the next release; nothing here is published yet.
+Source and binary compatible with 1.8.0.
+
+### Fixed
+
+- Remote size and validators are now read with `Accept-Encoding: identity`. Before, OkHttp asked
+  for gzip on the HEAD request, so servers such as dl.google.com reported the compressed size
+  and a different ETag than the ranged GETs. Downloads then showed a wrong total size and could
+  fail with "Remote file changed" right after a pause/resume or a retry. Chunk requests also ask
+  for identity encoding.
+- Sample app: asks for `WRITE_EXTERNAL_STORAGE` on Android 9 and lower. Without it the file
+  downloaded but could not be saved to `Download`.
+
+### Changed
+
+- The library and sample compile against the stable Android 17 SDK (API 37.0) instead of a
+  minor SDK level. `minSdk` and the sample's `targetSdk` are unchanged.
+- `TorrentManager` and `TurboDownloader.Builder.enableTorrent` are deprecated. Torrent
+  downloads were never implemented; they will be removed in the next major version.
+- The sample app enables core library desugaring for `java.time` on API 24-25.
+- CI also runs Android lint.
+
+### Documentation
+
+- KDoc for every public declaration and a Dokka API reference
+  (`./gradlew :turbodownloader:dokkaGenerate`), plus an optional manual workflow that
+  publishes it to GitHub Pages.
+- README: removed builder methods that do not exist (`setDir`, `setPermissionChecked`,
+  `activity =`), fixed the quick start, and documented the storage permission below Android 10.
+- Added `llms.txt`, `docs/PUBLISHING.md`, branch/commit conventions and a PR checklist in
+  CONTRIBUTING.md, and more checks in the pull request template.
+
+### Build
+
+- Prepared Maven Central publishing with the vanniktech maven-publish plugin (POM metadata,
+  sources and Dokka javadoc jars, signing only when keys are provided, planned group
+  `io.github.rarestardev`) and an optional manual publish workflow. JitPack is unchanged:
+  keep using `com.github.RareStarDev:TurboDownloader:<version>`.
+
+### Tests
+
+- New instrumented `PublicApiDownloadTest` (download to the `Download` root, to a Persian
+  subfolder, and pause/resume), checked on Android 9 (API 28) and Android 17 (API 37).
+- New unit test for the HEAD request encoding.
+
 ## 1.8.0
 
 - Optional `destinationSubfolder` to save a download in a folder inside the public `Download`

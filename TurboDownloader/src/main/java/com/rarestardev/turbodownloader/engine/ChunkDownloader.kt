@@ -21,6 +21,11 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 
+private const val ACCEPT_ENCODING = "Accept-Encoding"
+
+/** Asks for the uncompressed representation, so sizes and validators match the byte ranges. */
+private const val IDENTITY_ENCODING = "identity"
+
 /**
  * Size and validators reported by the server for a URL (HEAD request).
  *
@@ -60,9 +65,19 @@ class ChunkDownloader(
     /**
      * Sends a HEAD request and returns the size plus the `ETag` / `Last-Modified` validators.
      * The validators are stored with the download and later sent back in `If-Range`.
+     *
+     * The request asks for `Accept-Encoding: identity`. Without it OkHttp asks for gzip, and
+     * servers such as dl.google.com then report the size and `ETag` of the compressed
+     * representation. The chunk requests (which carry `Range`) receive the uncompressed one, so
+     * the planned size was wrong and `If-Range` never matched: the first chunk answered 200 and
+     * the download failed with [RemoteFileChangedException].
      */
     suspend fun fetchRemoteInfo(url: String): RemoteFileInfo {
-        val request = Request.Builder().url(url).head().build()
+        val request = Request.Builder()
+            .url(url)
+            .head()
+            .header(ACCEPT_ENCODING, IDENTITY_ENCODING)
+            .build()
         client.newCall(request).execute().use { response ->
             return RemoteFileInfo(
                 size = response.header("Content-Length")?.toLongOrNull() ?: -1,
@@ -205,6 +220,8 @@ class ChunkDownloader(
         val request = Request.Builder()
             .url(url)
             .addHeader("Range", "bytes=$startByte-$rangeEnd")
+            // Same representation as the HEAD request (see fetchRemoteInfo).
+            .header(ACCEPT_ENCODING, IDENTITY_ENCODING)
             .apply { if (ifRange != null) addHeader("If-Range", ifRange) }
             .build()
 

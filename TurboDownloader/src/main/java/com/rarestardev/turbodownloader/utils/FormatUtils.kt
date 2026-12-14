@@ -3,10 +3,15 @@ package com.rarestardev.turbodownloader.utils
 import android.annotation.SuppressLint
 import java.util.Locale
 
+/** Formatting helpers for speeds, remaining times and sizes. */
 object FormatUtils {
 
     private val BYTE_UNITS = arrayOf("B", "KB", "MB", "GB", "TB")
 
+    /**
+     * Formats [bytesPerSec] as `B/s`, `KB/s` or `MB/s` (for example `2.3 MB/s`).
+     * Zero or negative returns `0 KB/s`.
+     */
     @SuppressLint("DefaultLocale")
     fun formatSpeed(bytesPerSec: Long): String {
         if (bytesPerSec <= 0) return "0 KB/s"
@@ -21,6 +26,10 @@ object FormatUtils {
         }
     }
 
+    /**
+     * Formats a remaining time in [seconds] as `45s`, `3m 20s` or `1h 5m`.
+     * A negative value (unknown) returns `--`.
+     */
     fun formatEta(seconds: Long): String {
         if (seconds < 0) return "--"
         if (seconds < 60) return "${seconds}s"

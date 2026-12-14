@@ -10,11 +10,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
+/**
+ * Process-wide access to the shared [DownloadManager] and the notification listener.
+ *
+ * This is a library internal. It is public only for compatibility with earlier releases; apps
+ * should use [com.rarestardev.turbodownloader.core.TurboDownloader] instead.
+ */
 @SuppressLint("StaticFieldLeak")
 object ChunkDownloadApi {
 
     private var listener: DownloadNotificationListener? = null
 
+    /**
+     * Returns the process-wide [DownloadManager], creating it (and opening the database) on the
+     * first call. Thread-safe.
+     */
     @Synchronized
     fun get(
         context: Context
@@ -45,6 +55,7 @@ object ChunkDownloadApi {
         return DownloadManagerHolder.manager!!
     }
 
+    /** Stores the listener that receives notification taps. The last one set wins. */
     fun setNotificationListener(
         listener: DownloadNotificationListener
     ) {
@@ -52,6 +63,7 @@ object ChunkDownloadApi {
     }
 
 
+    /** Returns the listener set with [setNotificationListener], or null. */
     fun getNotificationListener():
             DownloadNotificationListener? {
 

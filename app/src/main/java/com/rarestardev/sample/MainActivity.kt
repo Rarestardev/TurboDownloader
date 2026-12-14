@@ -19,6 +19,7 @@ import com.rarestardev.turbodownloader.core.TurboDownloader
 import com.rarestardev.turbodownloader.listener.DownloadNotificationListener
 import com.rarestardev.turbodownloader.listener.NetworkConnectionListener
 import com.rarestardev.turbodownloader.state.DownloadId
+import com.rarestardev.turbodownloader.utils.StoragePermissionChecker
 import androidx.core.graphics.toColorInt
 import androidx.core.graphics.drawable.toDrawable
 
@@ -96,6 +97,16 @@ class MainActivity : ComponentActivity() {
      * The permission is read at click time, not from a stale Compose state.
      */
     private fun requestNotificationPermissionIfNeeded() {
+        // Below Android 10 the library saves into Download with the legacy storage permission,
+        // which only the host app can request. Without it the finished download cannot be saved.
+        if (!StoragePermissionChecker.hasStoragePermission(this)) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                101
+            )
+            return
+        }
         if (downloader.hasNotificationPermission()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ActivityCompat.requestPermissions(

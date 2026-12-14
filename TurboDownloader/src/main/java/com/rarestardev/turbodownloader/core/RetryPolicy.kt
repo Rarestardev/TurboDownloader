@@ -51,11 +51,17 @@ data class RetryPolicy(
         return (capped + jitter).toLong().coerceIn(0L, maxDelayMillis)
     }
 
+    /** Default values and the [NONE] policy. */
     companion object {
+        /** Default total attempts, including the first one. */
         const val DEFAULT_MAX_ATTEMPTS = 5
+        /** Default wait before the first retry: 2 seconds. */
         const val DEFAULT_INITIAL_DELAY_MILLIS = 2_000L
+        /** Default upper bound for one wait: 60 seconds. */
         const val DEFAULT_MAX_DELAY_MILLIS = 60_000L
+        /** Default growth factor between waits. */
         const val DEFAULT_MULTIPLIER = 2.0
+        /** Default random spread of each wait: ±20%. */
         const val DEFAULT_JITTER_RATIO = 0.2
 
         /** No automatic retry: the first error marks the download FAILED. */

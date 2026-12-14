@@ -7,7 +7,10 @@ import com.rarestardev.turbodownloader.state.DownloadStatus
 import com.rarestardev.turbodownloader.state.PauseReason
 
 /**
- * One download row.
+ * One download row of the `downloads` table.
+ *
+ * This is a library internal. It is public only for compatibility with earlier releases; apps
+ * should use [com.rarestardev.turbodownloader.core.TurboDownloader] instead.
  *
  * @property etag `ETag` of the remote file when the download started (since 1.6.0, DB v4).
  * Sent back in `If-Range` so a resumed range is only honored for the same file version.
@@ -19,12 +22,19 @@ import com.rarestardev.turbodownloader.state.PauseReason
  */
 @Entity(tableName = "downloads")
 data class DownloadEntity(
+    /** Download id (the value of [com.rarestardev.turbodownloader.state.DownloadId]). */
     @PrimaryKey val id: String,
+    /** Source URL. */
     val url: String,
+    /** Name of the saved file. */
     val fileName: String,
+    /** Remote file size in bytes, or 0 or less when unknown. */
     val totalBytes: Long,
+    /** Number of byte-range chunks the file is split into. */
     val chunkCount: Int,
+    /** Current status. */
     val status: DownloadStatus,
+    /** Why the download is paused; [PauseReason.NONE] when it is not paused. */
     val pauseReason: PauseReason = PauseReason.NONE,
     val etag: String? = null,
     val lastModified: String? = null,

@@ -1,0 +1,33 @@
+# TurboDownloader
+
+> Android download manager library written in Kotlin. It splits each file into parallel HTTP range chunks, keeps a persistent queue in Room, supports pause/resume that survives process death, automatic retries, batch downloads, a one-time download window (scheduler), saving into a subfolder of the public Download folder, and a foreground notification. minSdk 24.
+
+Install from JitPack:
+
+- Repository: `maven { url = uri("https://jitpack.io") }`
+- Dependency: `implementation("com.github.RareStarDev:TurboDownloader:1.8.0")`
+- Maven Central (`io.github.rarestardev:turbodownloader`) is prepared but not published yet; do not use it until it is announced in the README.
+
+Key API (package `com.rarestardev.turbodownloader`):
+
+- `core.TurboDownloader.Builder(context).setThread(1..16).setAutoThreading(Boolean).setShowFormatter(Boolean).setRetryPolicy(RetryPolicy).enableSchedule(Boolean).build()`
+- `suspend startDownload(url, fileName = null, destinationSubfolder = null): DownloadId?` and `addToQueues(...)`
+- `startDownloads(items | urls, destinationSubfolder)` / `addAllToQueues(...)` return `BatchDownloadResult` (`accepted`, `rejected`, `ids`, `allAccepted`)
+- `pause(id)`, `resume(id)`, `cancel(id)`, `removeDownloadFile(id, withFile)`, `release()`
+- `downloadState(): StateFlow<Map<DownloadId, DownloadState>>`, one state per download: `Idle`, `Queued`, `Running(progress)`, `Paused`, `Completed(fileUri)`, `Failed(error)`, `Cancelled`
+- `maxConcurrentDownloads` (1-5), `formatSpeed`, `formatEta`
+- Scheduling: `scheduleEnabled`, `setSchedule(DownloadSchedule(startAtMillis, endAtMillis))`, `currentSchedule()`, `clearSchedule()`, `reconcileSchedule()`
+- Files are always saved in the public `Download` folder (optionally a relative subfolder). There is no `setDir`. On Android 9 and lower the app must request `WRITE_EXTERNAL_STORAGE` (`utils.StoragePermissionChecker.hasStoragePermission`).
+- `TorrentManager` / `enableTorrent` are deprecated and do nothing.
+
+## Docs
+
+- [README](https://github.com/Rarestardev/TurboDownloader/blob/master/README.md): installation, quick start, full API tables
+- [CHANGELOG](https://github.com/Rarestardev/TurboDownloader/blob/master/CHANGELOG.md): release notes
+- [API reference](https://github.com/Rarestardev/TurboDownloader/blob/master/README.md#api-documentation): KDoc generated with `./gradlew :turbodownloader:dokkaGenerate`
+- [CONTRIBUTING](https://github.com/Rarestardev/TurboDownloader/blob/master/CONTRIBUTING.md): build, test, and PR rules
+
+## Optional
+
+- [Sample app](https://github.com/Rarestardev/TurboDownloader/tree/master/app): Jetpack Compose demo of every feature
+- [Publishing guide](https://github.com/Rarestardev/TurboDownloader/blob/master/docs/PUBLISHING.md)

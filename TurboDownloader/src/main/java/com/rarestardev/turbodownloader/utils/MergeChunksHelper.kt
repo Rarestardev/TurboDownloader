@@ -14,6 +14,13 @@ import com.rarestardev.turbodownloader.storage.ChunkEntity
 import okio.use
 import java.io.File
 
+/**
+ * Joins the downloaded `.part` files of a download into the final file in the public
+ * `Download` folder (MediaStore on Android 10 and later, the file system below).
+ *
+ * This is a library internal. It is public only for compatibility with earlier releases; apps
+ * should use [com.rarestardev.turbodownloader.core.TurboDownloader] instead.
+ */
 object MergeChunksHelper {
     /**
      * Same as the 6-argument form with no subfolder: the file goes to the `Download` root.

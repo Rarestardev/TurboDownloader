@@ -195,7 +195,7 @@ The sample app included in `:app` is a dark Material 3 download manager. These s
 
 ## Requirements
 
-- Android 7.0 (API 24) or later
+- Android 7.0 (API 24) or later (on Android 9 and lower the host app must request `WRITE_EXTERNAL_STORAGE`, see [Quick start](#quick-start))
 - Kotlin
 - AndroidX / Jetpack
 - JDK 17 to build this repository
@@ -241,25 +241,26 @@ turbodownloader = { module = "com.github.RareStarDev:TurboDownloader", version.r
 Create an instance of TurboDownloader:
 
 ```kotlin
-val downloader = TurboDownloader.Builder(
-    activity = this,
-    context = this
-)
+val downloader = TurboDownloader.Builder(context)
     .setThread(8)
-    .setDir(getExternalFilesDir(null)!!)
     .setShowFormatter(true)
-    .setPermissionChecked(true)
     .build()
 ```
 
-Start a download:
+Files are always saved in the public `Download` folder (optionally in a subfolder, see [Download to a subfolder](#download-to-a-subfolder)); there is no option to choose another directory.
+
+Start a download from a coroutine (`startDownload` is a suspending function and returns `null` when no network appeared in time):
 
 ```kotlin
-val downloadId = downloader.startDownload(
-    url = "https://example.com/video.mp4",
-    fileName = "video.mp4"
-)
+lifecycleScope.launch {
+    val downloadId = downloader.startDownload(
+        url = "https://example.com/video.mp4",
+        fileName = "video.mp4"
+    )
+}
 ```
+
+> **Android 9 and lower (API 24–28):** the file is written with the `WRITE_EXTERNAL_STORAGE` permission, which the library declares but cannot request. Ask for it at runtime before downloading, for example with `ActivityCompat.requestPermissions`, and check it with `StoragePermissionChecker.hasStoragePermission(context)`. Without it the transfer finishes but the file cannot be saved; the download fails with a clear error and `resume(id)` saves it after the permission is granted, without downloading again. Android 10 and later need no storage permission.
 
 Control it using its ID:
 
@@ -326,6 +327,7 @@ val downloader = TurboDownloader.Builder(context)
 | `setShowFormatter(enabled)` | Controls formatted speed and ETA values. |
 | `setRetryPolicy(policy)` | Sets the retry policy; use `RetryPolicy.NONE` to disable automatic retries. |
 | `enableSchedule(enabled)` | Optionally overrides the persisted scheduling-enabled setting when building. |
+| `build()` | Creates the downloader; throws `IllegalArgumentException` when the chunk count is not 1–16. |
 
 ### Single downloads and queue controls
 
@@ -341,6 +343,8 @@ val downloader = TurboDownloader.Builder(context)
 | `getAllDownloads()` | Returns the stored download records. |
 | `queuedListDownload()` | Returns the queued download list. |
 | `release()` | Releases this manager instance's resources when it is no longer needed. |
+| `maxConcurrentDownloads` | How many files transfer at the same time (1–5, default 1). |
+| `formatSpeed(bytesPerSec)` / `formatEta(seconds)` | Readable speed and remaining time when `setShowFormatter(true)` was used; raw numbers otherwise. |
 
 `startDownload`, `addToQueues`, `cancel`, and the batch submission methods are suspending functions and must be called from a coroutine.
 
@@ -507,7 +511,7 @@ Download/
 The same option is available for queued and batch downloads. A per-item destination takes precedence over a destination supplied for the whole batch.
 
 - Android 10+: files are placed using MediaStore's relative path.
-- Android 9 and below: folders are created under the public Downloads directory using the existing storage-permission flow.
+- Android 9 and below: folders are created under the public Downloads directory. The host app must hold `WRITE_EXTERNAL_STORAGE` (see [Quick start](#quick-start)).
 - Paths are treated as relative to `Download`. Absolute paths and traversal segments such as `..` are rejected.
 - The destination is persisted with the download, so queued and paused items retain it after process restarts.
 - If the requested subfolder cannot be used, the library falls back to the Download root and logs a warning.
@@ -529,10 +533,9 @@ Configure retries with `Builder.setRetryPolicy(...)`. The default policy in the 
 
 | Option | Description |
 |---|---|
-| `setThread(count)` | Number of chunks used for one file |
-| `setDir(file)` | Download destination for the configured manager |
+| `setThread(count)` | Number of chunks used for one file (1–16, default 4) |
+| `setAutoThreading(true)` | Picks the chunk count from the file size instead of `setThread` |
 | `setShowFormatter(true)` | Enables formatted speed and ETA information |
-| `setPermissionChecked(true)` | Enables the library's notification-permission request flow |
 | `enableSchedule(true)` | Sets the initial value of scheduling; scheduling is optional |
 | `setRetryPolicy(policy)` | Configures automatic retry behavior |
 
@@ -619,17 +622,30 @@ Clone the repository and use the included Gradle wrapper.
 ```bash
 ./gradlew :turbodownloader:testDebugUnitTest
 ./gradlew :app:testDebugUnitTest
+./gradlew :turbodownloader:lintDebug :app:lintDebug
 ./gradlew :turbodownloader:assembleRelease
 ./gradlew :app:assembleDebug
 ```
 
 On Windows, use `gradlew.bat` instead of `./gradlew`.
 
-The GitHub Actions workflow runs the unit tests and assembles the library and sample app for pushes and pull requests targeting `master`.
+Instrumented tests (`./gradlew :turbodownloader:connectedDebugAndroidTest`) need a device or emulator. `PublicApiDownloadTest` downloads real files from dl.google.com and is skipped when that host is not reachable.
+
+### API documentation
+
+The KDoc API reference is generated with [Dokka](https://github.com/Kotlin/dokka):
+
+```bash
+./gradlew :turbodownloader:dokkaGenerate
+```
+
+Open `TurboDownloader/build/dokka/html/index.html` in a browser. The optional **API docs** workflow (run by hand from the Actions tab) can publish the same pages to GitHub Pages once Pages is enabled for the repository.
+
+The GitHub Actions workflow runs the unit tests and lint and assembles the library and sample app for pushes and pull requests targeting `master`.
 
 For development setup and pull-request guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Pushing a version tag (for example `1.8.1`) runs the Release workflow, which checks that the tag matches the version in `TurboDownloader/build.gradle.kts`, runs the library unit tests, and attaches the release AAR to the GitHub Release. JitPack builds the published artifact from the same tag.
+Pushing a version tag (for example `1.8.1`) runs the Release workflow, which checks that the tag matches the version in `TurboDownloader/build.gradle.kts`, runs the library unit tests, and attaches the release AAR to the GitHub Release. JitPack builds the published artifact from the same tag. Maven Central publishing is prepared but not active yet; see [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 ## Changelog
 

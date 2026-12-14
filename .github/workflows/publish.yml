@@ -1,0 +1,68 @@
+name: Publish to Maven Central
+
+# Runs only when started by hand. See docs/PUBLISHING.md for the one-time setup
+# and the repository secrets it needs. The upload is not released automatically:
+# press Publish at https://central.sonatype.com/publishing/deployments afterwards.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only run publishToMavenLocal (no upload)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish library
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run library unit tests
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :turbodownloader:testDebugUnitTest
+
+      - name: Publish to Maven Local (dry run)
+        if: ${{ inputs.dry_run }}
+        run: ./gradlew --no-daemon :turbodownloader:publishToMavenLocal
+
+      - name: Check secrets
+        if: ${{ !inputs.dry_run }}
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Maven Central or signing secrets are missing. See docs/PUBLISHING.md."
+            exit 1
+          fi
+
+      - name: Upload to Maven Central
+        if: ${{ !inputs.dry_run }}
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNING_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :turbodownloader:publishToMavenCentral

@@ -76,8 +76,11 @@ class SpeedCalculator(
         return remainingBytes * 1000L / speed
     }
 
+    /** Default values. */
     companion object {
+        /** Default weight of the newest window. */
         const val DEFAULT_ALPHA = 0.3
+        /** Default minimum sample window: one second. */
         const val DEFAULT_WINDOW_MILLIS = 1_000L
     }
 }

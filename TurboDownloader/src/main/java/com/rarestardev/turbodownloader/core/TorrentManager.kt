@@ -5,11 +5,19 @@ import android.util.Log
 import com.rarestardev.turbodownloader.utils.TurboConstants
 
 /**
- * Manager for Torrent downloads.
- * This class is responsible for initializing and controlling the torrent download process.
+ * Placeholder for a torrent engine that was never implemented.
  *
- * @property context The application context to access resources.
+ * **Torrent downloads are not supported.** [initTorrentDownload] only writes a log line and
+ * marks the object as initialized; it does not download anything. The class stays public only
+ * so apps compiled against earlier releases keep linking, and it will be removed in the next
+ * major version. Do not use it in new code.
+ *
+ * @param context unused; kept for binary compatibility.
  */
+@Deprecated(
+    message = "Torrent downloads are not implemented. This placeholder does nothing and will be " +
+        "removed in the next major version."
+)
 class TorrentManager(private val context: Context) {
 
     /**
@@ -19,12 +27,15 @@ class TorrentManager(private val context: Context) {
         private set
 
     /**
-     * Starts the torrent download process.
-     * This method is called if torrent support is enabled in the TurboDownloader settings.
+     * Does nothing except log a message and mark this object as initialized.
+     * No torrent engine exists; see the class documentation.
      */
+    @Deprecated(
+        message = "Torrent downloads are not implemented. This method does nothing and will be " +
+            "removed in the next major version."
+    )
     fun initTorrentDownload() {
-        Log.d(TurboConstants.TURBO_DOWNLOADER_LOG, "Torrent download engine initialized.")
+        Log.d(TurboConstants.TURBO_DOWNLOADER_LOG, "Torrent support is not implemented; ignoring.")
         isInitialized = true
-        // TODO: Implement torrent download logic using libraries such as jLibtorrent
     }
 }

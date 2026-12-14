@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import com.rarestardev.sample.R
 import com.rarestardev.sample.schedule.ScheduleRoute
 import com.rarestardev.turbodownloader.core.TurboDownloader
@@ -35,6 +36,7 @@ fun TurboSampleApp(
     onEnsureNotificationPermission: () -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val observerState by downloader.downloadState().collectAsState()
@@ -85,13 +87,13 @@ fun TurboSampleApp(
                 onCancel = { row ->
                     scope.launch {
                         downloader.cancel(DownloadId(row.id))
-                        showMessage(context.getString(R.string.download_cancelled))
+                        showMessage(resources.getString(R.string.download_cancelled))
                     }
                 },
                 onRetry = { downloader.resume(DownloadId(it.id)) },
                 onOpen = { row ->
                     if (!openDownloadedFile(context, row.fileUri)) {
-                        showMessage(context.getString(R.string.open_unavailable))
+                        showMessage(resources.getString(R.string.open_unavailable))
                     }
                 },
                 onDelete = { row ->
@@ -101,7 +103,7 @@ fun TurboSampleApp(
                         } else {
                             downloader.cancel(DownloadId(row.id))
                         }
-                        showMessage(context.getString(R.string.download_removed))
+                        showMessage(resources.getString(R.string.download_removed))
                     }
                 }
             )
@@ -116,11 +118,11 @@ fun TurboSampleApp(
                 onEnsureNotificationPermission()
                 showAdd = false
                 scope.launch {
-                    showMessage(context.getString(R.string.download_starting))
+                    showMessage(resources.getString(R.string.download_starting))
                     if (urls.size == 1) {
                         val id = downloader.startDownload(urls.single(), fileName)
                         showMessage(
-                            context.getString(
+                            resources.getString(
                                 if (id != null) R.string.download_started else R.string.download_not_started
                             )
                         )
@@ -130,7 +132,7 @@ fun TurboSampleApp(
                         val noNetwork = result.rejected.any { it.reason == BatchRejectReason.NO_NETWORK }
                         showMessage(
                             if (noNetwork) {
-                                context.getString(R.string.download_not_started)
+                                resources.getString(R.string.download_not_started)
                             } else {
                                 batchMessage(context, R.string.batch_started, result)
                             }
@@ -143,7 +145,7 @@ fun TurboSampleApp(
                 scope.launch {
                     if (urls.size == 1) {
                         downloader.addToQueues(urls.single(), fileName)
-                        showMessage(context.getString(R.string.download_queued))
+                        showMessage(resources.getString(R.string.download_queued))
                     } else {
                         val result = downloader.addAllToQueues(urls)
                         showMessage(batchMessage(context, R.string.batch_queued, result))

@@ -10,6 +10,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.rarestardev.turbodownloader.state.DownloadStatus
 import com.rarestardev.turbodownloader.storage.converter.DownloadConverters
 
+/**
+ * Room database of the library (`chunk_downloads.db`, schema version 5) with its migrations.
+ *
+ * This is a library internal. It is public only for compatibility with earlier releases; apps
+ * should use [com.rarestardev.turbodownloader.core.TurboDownloader] instead.
+ */
 @Database(
     entities = [
         DownloadEntity::class,
@@ -20,10 +26,13 @@ import com.rarestardev.turbodownloader.storage.converter.DownloadConverters
 @TypeConverters(DownloadConverters::class)
 abstract class DownloadDatabase : RoomDatabase() {
 
+    /** Returns the DAO for downloads and chunks. */
     abstract fun dao(): DownloadDao
 
+    /** Database name, migrations and the factory used by the library. */
     companion object {
 
+        /** File name of the database. */
         const val DB_NAME = "chunk_downloads.db"
 
         /**
@@ -70,6 +79,7 @@ abstract class DownloadDatabase : RoomDatabase() {
             }
         }
 
+        /** v2 -> v3: adds the `pauseReason` column. */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
